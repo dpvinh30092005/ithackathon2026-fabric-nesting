@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup><InternalsVisibleTo Include="Nesting.Tests" /></ItemGroup>
+  <ItemGroup><Compile Include="../vendor/Clipper2/*.cs" Link="Clipper2/%(Filename)%(Extension)" /></ItemGroup>
+</Project>

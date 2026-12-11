@@ -1,5 +1,11 @@
 # filemap
 
+- `docs/benchmarks/phase2-csharp/` — frozen C1 results, run metadata and reproduction commands for the 531-set C# construction baseline.
+
+- `experiments/csharp/src/` — .NET 8 geometry, checkpoints and constructive solver. Use `input.json output.json [--safe-only] [--threads 2] [--seed 1] [--time 60]`, `--inspect input.json` or `--validate input.json layout.json`. Use `-` for stdout. Construction shares a 12-second cutoff from process entry in the 60-second configuration.
+- `experiments/csharp/bench/phase2.py` — replays the pinned 30 inputs with four concurrent processes and saves paired per-file scores, validator results and profile counters under `runs/`. Use `--safe-only` to measure the initial constructor independently.
+- `experiments/csharp/tests/` — geometry, pinned-input, clearance and checkpoint tests. Run `dotnet test tests/Nesting.Tests.csproj -c Release` from `experiments/csharp/`. The pinned suite reads `runs/audit-fd5ae264.zip` or the path in `NEST_AUDIT_ZIP`.
+
 - `README.md` — build/run/check instructions, headline results (public face of the repo)
 - `CLAUDE.md` — commands and rules for agents
 - `docs/SPEC.md` — problem statement, architecture, geometry decisions, definition of done

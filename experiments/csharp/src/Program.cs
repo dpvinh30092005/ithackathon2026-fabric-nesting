@@ -1,0 +1,79 @@
+using System.Text.Json;
+using Nesting;
+using System.Diagnostics;
+using System.Globalization;
+
+var watch = Stopwatch.StartNew();
+var deadline = new Deadline(TimeSpan.FromSeconds(105));
+try
+{
+    if (args is ["--inspect", var input])
+    {
+        var p = Problem.Parse(File.ReadAllBytes(input), deadline);
+        Console.WriteLine(JsonSerializer.Serialize(new { types = p.Types.Length, p.SetArea, p.UpperBound }));
+        return 0;
+    }
+    if (args is ["--validate", var source, var layout])
+    {
+        var problem = Problem.Parse(File.ReadAllBytes(source), deadline);
+        try
+        {
+            int n = Validator.Check(problem, File.ReadAllBytes(layout), deadline);
+            Console.WriteLine(JsonSerializer.Serialize(new { valid = true, n, WA = problem.Sheet.Right * problem.Sheet.Top - n * problem.SetArea }));
+            return 0;
+        }
+        catch (Exception error) when (error is InvalidDataException or JsonException)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new { valid = false, n = 0, WA = problem.Sheet.Right * problem.Sheet.Top, error = error.Message }));
+            return 1;
+        }
+    }
+    if (args.Length >= 2 && !args[0].StartsWith("--", StringComparison.Ordinal))
+    {
+        string inputPath = args[0], outputPath = args[1];
+        double budget = 60, constructionSeconds = 12;
+        int threads = 2, seed = 1;
+        bool safeOnly = false;
+        for (int i = 2; i < args.Length; i++)
+        {
+            if (args[i] == "--safe-only") { safeOnly = true; continue; }
+            if (i + 1 >= args.Length) throw new InvalidDataException("Missing option value.");
+            switch (args[i++])
+            {
+                case "--time": budget = double.Parse(args[i], CultureInfo.InvariantCulture); break;
+                case "--construction-seconds": constructionSeconds = double.Parse(args[i], CultureInfo.InvariantCulture); break;
+                case "--threads": threads = int.Parse(args[i], CultureInfo.InvariantCulture); break;
+                case "--seed": seed = int.Parse(args[i], CultureInfo.InvariantCulture); break;
+                default: throw new InvalidDataException("Unknown solver option.");
+            }
+        }
+        if (!(budget >= 1 && budget <= 110) || !(constructionSeconds > 0 && constructionSeconds <= 12) || threads is < 1 or > 16)
+            throw new InvalidDataException("Unsupported time or thread budget.");
+        deadline = deadline.Within(TimeSpan.FromSeconds(budget));
+        if (string.Equals(Path.GetFullPath(inputPath), Path.GetFullPath(outputPath),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new InvalidDataException("Input and output paths must differ.");
+        var problem = Problem.Parse(File.ReadAllBytes(inputPath), deadline);
+        var output = new Output(problem, deadline, outputPath == "-" ? null : outputPath);
+        using var cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler cancel = (_, e) => { e.Cancel = true; cancellation.Cancel(); };
+        Console.CancelKeyPress += cancel;
+        try
+        {
+            var search = deadline.Within(TimeSpan.FromSeconds(Math.Min(constructionSeconds, budget * 0.85)));
+            var construction = new Construction(problem, output, search, watch, threads, seed, cancellation.Token);
+            construction.Run(safeOnly);
+            Console.Error.WriteLine(construction.Metrics());
+        }
+        finally { Console.CancelKeyPress -= cancel; }
+        if (outputPath == "-") output.WriteTo(Console.OpenStandardOutput());
+        return 0;
+    }
+    Console.Error.WriteLine("Usage: Nesting input.json <output.json|-> | --inspect input.json | --validate input.json layout.json");
+    return 2;
+}
+catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or OperationCanceledException or FormatException or OverflowException)
+{
+    Console.Error.WriteLine(e.Message);
+    return 2;
+}

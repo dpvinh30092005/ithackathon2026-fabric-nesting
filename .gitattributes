@@ -1,2 +1,12 @@
 * text=auto eol=lf
 *.ps1 text eol=crlf
+
+# Keep compiler checksums and upstream bytes for the measured C1 checkpoint.
+experiments/csharp/src/Blf.cs -text
+experiments/csharp/src/Construction.cs -text
+experiments/csharp/src/ConvexParts.cs -text
+experiments/csharp/src/Nfp.cs -text
+experiments/csharp/vendor/Clipper2/* -text
+# Verbatim copies of the archived benchmark output.
+docs/benchmarks/phase2-csharp/*.csv -text
+docs/benchmarks/phase2-csharp/*.json -text

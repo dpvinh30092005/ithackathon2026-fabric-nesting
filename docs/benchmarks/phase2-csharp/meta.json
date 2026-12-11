@@ -1,0 +1,38 @@
+{
+  "executable": "C:\\Github\\ithackathon2026-fabric-nesting\\experiments\\csharp\\src\\bin\\Release\\net8.0\\Nesting.exe",
+  "assembly_sha256": "85ce563496884ac4a4407df1f4ad6894ba8efb66276e6f27fd58176a2883e239",
+  "checker_sha256": "e5afa2b99c829dafa346cb842332ac4903a30ef11c037b1afb9f79581efb2fc0",
+  "host": "QuangE16",
+  "solver_args": [
+    "--time",
+    "60",
+    "--threads",
+    "2",
+    "--seed",
+    "1"
+  ],
+  "jobs": 4,
+  "timeout_s": 120,
+  "manifest_sha256": "ad45082ed1e565dfb7f5cbcddefc87c8da218f933e10160a017a680df0b3b724",
+  "manifest_stride": 1,
+  "cpp_build": {
+    "revision": "fd5ae2647698e876e6db535065989b3f5433c83e",
+    "dataset": "74dc598ba24ae50e4b483cc6d452a932927db66c",
+    "cpu": "AMD Ryzen 7 7735HS",
+    "jobs": 4,
+    "threads_per_solver": 2,
+    "solver_seed": 1,
+    "sampling_seed": 20261210,
+    "solver_budget_s": 60,
+    "external_timeout_s": 120,
+    "compiler": "w64devkit 2.12.0 GCC 16.2.0 -O2 -std=c++17; static link",
+    "python": "3.10.11",
+    "numpy": "2.2.6",
+    "shapely": "2.1.2",
+    "pytest": "9.2.0",
+    "manifest_sha256": "ad45082ed1e565dfb7f5cbcddefc87c8da218f933e10160a017a680df0b3b724",
+    "exe_sha256": "e823925d1da5c3d5347eacc3f242db3f97b8c18fdddd305936beac457c1a57be",
+    "demo_index_sha256": "db342bf2d90610ffe57d47591fff0f12cb1dba50479ca769f1dbf14a537bb338",
+    "demo_worker_sha256": "707eb94db130da8a1c61be21bbfdb58a635995837cc1f74e9ec36fbf0e9707a2"
+  }
+}

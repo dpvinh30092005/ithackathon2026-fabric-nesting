@@ -1,0 +1,230 @@
+[
+  {
+    "file": "set_000048.json",
+    "pieces": 133,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #8 (piece4, bộ 1) và #9 (piece4, bộ 1) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000065.json",
+    "pieces": 204,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #109 (piece0, bộ 7) và #112 (piece0, bộ 9) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000071.json",
+    "pieces": 408,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000076.json",
+    "pieces": 544,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000078.json",
+    "pieces": 552,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000168.json",
+    "pieces": 264,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #1 (piece8, bộ 2) và #2 (piece8, bộ 3) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000250.json",
+    "pieces": 891,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000255.json",
+    "pieces": 294,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #106 (piece3, bộ 1) và #109 (piece3, bộ 3) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000286.json",
+    "pieces": 780,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000297.json",
+    "pieces": 256,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #4 (piece7, bộ 3) và #5 (piece7, bộ 3) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000329.json",
+    "pieces": 480,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000332.json",
+    "pieces": 338,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #0 (piece8, bộ 1) và #1 (piece8, bộ 1) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000352.json",
+    "pieces": 864,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000364.json",
+    "pieces": 363,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #4 (piece14, bộ 5) và #6 (piece14, bộ 7) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000388.json",
+    "pieces": 203,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #99 (piece8, bộ 1) và #101 (piece8, bộ 2) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000401.json",
+    "pieces": 520,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000530.json",
+    "pieces": 650,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000549.json",
+    "pieces": 256,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #4 (piece8, bộ 2) và #5 (piece8, bộ 2) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000597.json",
+    "pieces": 330,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #30 (piece7, bộ 1) và #32 (piece7, bộ 2) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000609.json",
+    "pieces": 525,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000611.json",
+    "pieces": 323,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #95 (piece2, bộ 1) và #100 (piece2, bộ 6) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000618.json",
+    "pieces": 629,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000678.json",
+    "pieces": 595,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000679.json",
+    "pieces": 264,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #44 (piece1, bộ 7) và #46 (piece1, bộ 8) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000715.json",
+    "pieces": 476,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  },
+  {
+    "file": "set_000787.json",
+    "pieces": 360,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #3 (piece0, bộ 2) và #5 (piece0, bộ 3) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000831.json",
+    "pieces": 304,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #6 (piece6, bộ 4) và #14 (piece6, bộ 8) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000914.json",
+    "pieces": 261,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #0 (piece3, bộ 1) và #3 (piece3, bộ 1) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000972.json",
+    "pieces": 342,
+    "stage": "checker",
+    "valid": false,
+    "n": 0,
+    "WA": 9000000,
+    "error": "Placement #1 (piece7, bộ 2) và #4 (piece7, bộ 5) vi phạm khe cách tối thiểu g=1 mm."
+  },
+  {
+    "file": "set_000990.json",
+    "pieces": 476,
+    "stage": "input_or_output_import",
+    "error": "The 400-piece limit has been reached to keep the app responsive. Remove pieces before adding more."
+  }
+]
