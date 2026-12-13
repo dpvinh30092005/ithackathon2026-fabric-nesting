@@ -28,7 +28,7 @@ double usedLength(const io::Problem&, const std::vector<validate::Placement>&);
 // of q copies per type and the same multiple for every type (true for every BLF layout).
 void assignSets(const io::Problem&, std::vector<validate::Placement>&);
 
-enum Order { kOrderArea = 0, kOrderLength = 1 };
+enum Order { kOrderArea = 0, kOrderLength = 1, kOrderSpan, kOrderThickness, kOrderPerimeter, kOrderBlend };
 
 struct BlfConfig {
     int policy = 0;          // geom::AnglePolicy

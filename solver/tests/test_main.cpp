@@ -776,6 +776,32 @@ Ring mmRing(const Path64& p) {
 }
 
 void testNfp() {
+    // Simultaneous quarter-turns of asymmetric pieces share one actual Minkowski sum.
+    {
+        const auto pr = io::parseProblem(R"({"L":500,"W":500,"pieces":[
+            {"id":"A","quantity":1,"vertices":[[0,0],[80,0],[0,10]]},
+            {"id":"B","quantity":2,"vertices":[[0,0],[35,0],[35,30],[0,30]]}]})");
+        place::Kinds kinds(pr);
+        place::NfpCache cache(kinds, true);
+        const auto& ref = cache.nfp(kinds.id(0,0), kinds.id(1,0));
+        for (int k = 1; k < 4; ++k) {
+            const auto& f = cache.nfp(kinds.id(0,k), kinds.id(1,k));
+            auto expected = ref.loops;
+            for (auto& loop : expected) for (auto& p : loop) {
+                for (int j = 0; j < k; ++j) p = Point64(-p.y, p.x);
+                CHECK(p.x >= f.box.x0 && p.x <= f.box.x1 && p.y >= f.box.y0 && p.y <= f.box.y1);
+            }
+            CHECK(f.loops == expected);
+        }
+        CHECK(cache.computed() == 1 && cache.reused() == 3);
+        cache.nfp(kinds.id(0,1), kinds.id(1,2));
+        CHECK(cache.computed() == 2);
+        place::BlfConfig cfg;
+        cfg.order = place::kOrderThickness;
+        CHECK(place::itemOrder(pr, 1, cfg) == std::vector<int>({1,1,0}));
+        cfg.order = place::kOrderSpan;
+        CHECK(place::itemOrder(pr, 1, cfg) == std::vector<int>({0,1,1}));
+    }
     // Two squares: NFP(A, B) = [-b, a]^2 for A = [0,a]^2, B = [0,b]^2 (offsets of B overlapping A).
     for (auto [a, b] : {std::pair<double, double>{10, 4}, {3.5, 7.25}, {100, 100}}) {
         for (int full = 0; full < 2; ++full) {

@@ -307,7 +307,19 @@ void assignSets(const io::Problem& pr, std::vector<validate::Placement>& items) 
 std::vector<int> itemOrder(const io::Problem& pr, int N, const BlfConfig& cfg) {
     const int nt = static_cast<int>(pr.types.size());
     std::vector<double> key(nt);
-    for (int t = 0; t < nt; ++t) key[t] = cfg.order == kOrderLength ? mbrLength(pr.types[t]) : pr.types[t].area;
+    // Span prioritises hard-to-place long pieces; area/span estimates their mean thickness.
+    for (int t = 0; t < nt; ++t) {
+        const auto& piece = pr.types[t];
+        const double span = piece.col.diam;
+        switch (cfg.order) {
+            case kOrderLength: key[t] = mbrLength(piece); break;
+            case kOrderSpan: key[t] = span; break;
+            case kOrderThickness: key[t] = piece.area / span; break;
+            case kOrderPerimeter: key[t] = piece.perimeter; break;
+            case kOrderBlend: key[t] = piece.area * span; break;
+            default: key[t] = piece.area; break;
+        }
+    }
     std::vector<int> tidx(nt);
     std::iota(tidx.begin(), tidx.end(), 0);
     std::stable_sort(tidx.begin(), tidx.end(), [&](int a, int b) { return key[a] > key[b]; });

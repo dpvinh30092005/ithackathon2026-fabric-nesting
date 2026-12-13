@@ -86,6 +86,8 @@ JSON. Runs are stored in `runs/ui/`. Spec: `docs/UI.md`; design tokens: `design/
 
 ## Presentation and algorithm evidence
 
+Open [orbit.html](docs/presentation/orbit.html) offline for the quarter-turn NFP study: 40 paired phase-1 cases, timing chart and checked layouts. Build from source for `--orbit-nfp` and `--shape-order`; both are opt-in.
+
 Open [docs/presentation/index.html](docs/presentation/index.html) in a browser (offline, no server). It contains the full result table, favorable and unfavorable layout examples, and links to CSV, metadata, checker reports and code patches. Speaker notes and exact demo commands: [docs/presentation/GUIDE.md](docs/presentation/GUIDE.md).
 
 The live app remains `python tools/ui/server.py --open` at http://127.0.0.1:8765. Research A/B runs are not UI jobs, and the UI currently does not enable the experimental `contactMoves` flag. The new algorithmic neighborhood is default-off: benchmark has **not** confirmed stable superiority over the inherited baseline.

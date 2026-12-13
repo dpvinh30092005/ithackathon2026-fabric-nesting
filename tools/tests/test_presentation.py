@@ -41,3 +41,34 @@ def test_presentation_saved_svgs_and_checks():
     reports=list((PAGE.parent/'assets').glob('*-check.json'))
     assert len(reports)==4
     assert all(json.loads(p.read_text(encoding='utf-8'))['valid'] for p in reports)
+
+def test_orbit_report_and_layouts():
+    import csv
+    import sys
+    sys.path.insert(0, str(ROOT / "tools"))
+    from checker import check
+    page = PAGE.with_name('orbit.html')
+    parser = Links()
+    parser.feed(page.read_text(encoding='utf8'))
+    for link in parser.links:
+        if link.startswith('#'):
+            assert link[1:] in parser.ids
+        else:
+            assert (page.parent / link).is_file(), link
+    folder = ROOT / 'research/shape_evidence/orbit_build'
+    with (folder / 'results.csv').open() as fp:
+        rows = list(csv.DictReader(fp))
+    assert len(rows) == 80
+    assert len({r['file'] for r in rows}) == 40
+    faster = 0
+    for file in {r['file'] for r in rows}:
+        a,b = sorted((r for r in rows if r['file']==file), key=lambda r:r['arm'])
+        assert (a['arm'], b['arm']) == ('base','orbit')
+        assert a['n'] == b['n'] and a['WA'] == b['WA']
+        faster += float(a['phase1']) > float(b['phase1'])
+    assert faster == 37
+    for row in rows[:2]:
+        layout = folder / (row['arm']+'.json')
+        assert hashlib.sha256(layout.read_bytes()).hexdigest() == row['output']
+        result = check(json.loads((folder/row['file']).read_bytes()), json.loads(layout.read_bytes()))
+        assert result['valid'] and result['n'] == int(row['n'])

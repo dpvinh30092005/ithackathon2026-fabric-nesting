@@ -54,7 +54,7 @@ namespace {
 
 void usage() {
     std::cerr << "usage: nest <input.json> <output.json> [--time S] [--seed K] [--threads T] [--phase1-only]\n"
-                 "                 [--iters N] [--free-rot 0|1] [--stall S] [--variants V]\n"
+                 "                 [--iters N] [--free-rot 0|1] [--stall S] [--variants V] [--shape-order] [--orbit-nfp]\n"
                  "       nest --validate <input.json> <layout.json>\n";
     std::exit(1);
 }
@@ -223,7 +223,7 @@ int main(int argc, char** argv) {
     int freeRot = 0;
     double stall = 0.0;
     int variants = place::kNumVariants;
-    bool validateMode = false, phase1Only = false;
+    bool orbit = false, shapeOrder = false, validateMode = false, phase1Only = false;
     opt::Params p2params;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -243,6 +243,8 @@ int main(int argc, char** argv) {
                 const std::string kv = next();
                 if (!opt::setParam(p2params, kv)) fail("bad --param " + kv);
             }
+            else if (a == "--orbit-nfp") orbit = true;
+            else if (a == "--shape-order") shapeOrder = true;
             else if (a == "--phase1-only") phase1Only = true;
             else if (a == "--validate") validateMode = true;
             else if (!a.empty() && a[0] == '-') fail("unknown option " + a);
@@ -313,11 +315,11 @@ int main(int argc, char** argv) {
                      pr.types.size(), pr.perSet, pr.setArea, pr.ub, pr.ubGap, threads, seed);
 
         const place::Kinds kinds(pr);
-        place::NfpCache cache(kinds);
+        place::NfpCache cache(kinds, orbit);
         const place::Deadline p1 = place::Deadline::at(t0 + secs(phase1Cap));
         const auto tp = Clock::now();
         place::PortfolioResult res = place::runPortfolio(pr, cache, threads, static_cast<uint64_t>(seed), p1,
-                                                            std::max(1, variants));
+                                                            std::max(1, variants), shapeOrder);
         const double p1s = std::chrono::duration<double>(Clock::now() - tp).count();
 
         int ran = 0, cut = 0;
@@ -341,6 +343,7 @@ int main(int argc, char** argv) {
                      res.stats.regions ? double(res.stats.regionVertices) / res.stats.regions : 0.0,
                      res.stats.regions ? double(res.stats.clipVertices) / res.stats.regions : 0.0);
         std::fprintf(stderr, "nest: scratch regions %lld (%.3f s)\n", res.stats.scratchRegions, res.stats.scratchSeconds);
+        if (orbit) std::fprintf(stderr, "nest: orbit_reused=%ld\n", cache.reused());
         if (res.n > 0) publish(out, pr, res.best.items, res.n, res.bestVariant);
 
         // Phase 2 (ALGO §5): from the validated phase-1 layout (the floor), never below it.
@@ -352,6 +355,8 @@ int main(int argc, char** argv) {
         if (!phase1Only && p1n == res.n && res.n < pr.ubGap) {
             opt::ImproveConfig ic;
             ic.params = p2params;
+            // Feed short near-feasible strips from all orders to the first workers.
+            if (shapeOrder) ic.params.startSort = 1;
             if (freeRot) ic.params.freeRot = true;
             ic.threads = threads;
             ic.seed = static_cast<uint64_t>(seed);

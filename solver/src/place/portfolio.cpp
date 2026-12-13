@@ -78,7 +78,7 @@ BlfConfig variantConfig(int k, uint64_t seed) {
 }
 
 PortfolioResult runPortfolio(const io::Problem& pr, NfpCache& cache, int threads, uint64_t seed, Deadline dl,
-                             int numVariants) {
+                             int numVariants, bool shapeOrder) {
     PortfolioResult out;
     out.variants.resize(static_cast<size_t>(std::max(0, numVariants)));
     std::atomic<int> next{0};
@@ -89,6 +89,14 @@ PortfolioResult runPortfolio(const io::Problem& pr, NfpCache& cache, int threads
             VariantOutcome& o = out.variants[v];
             o.variant = v;
             o.cfg = variantConfig(v, seed);
+            // Keep the eight input-aligned anchors. Replace four hull/MBR and four
+            // nearly identical adjacent-swap jobs with shape-specific orderings.
+            if (shapeOrder && v < 16 && (v == 5 || v == 6 || v >= 10)) {
+                constexpr int orders[] = {kOrderBlend, kOrderThickness, kOrderPerimeter, kOrderSpan};
+                const int j = v < 10 ? v - 5 : v - 8;
+                o.cfg = {static_cast<int>(j < 4 ? geom::AnglePolicy::In4 : geom::AnglePolicy::In2),
+                         orders[j % 4], true, 0};
+            }
             if (dl.expired()) continue;
             o.ran = true;
             const auto t0 = std::chrono::steady_clock::now();

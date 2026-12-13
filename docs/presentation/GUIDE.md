@@ -1,5 +1,9 @@
 # Mở gì khi thuyết trình?
 
+## Mở trước: cải tiến có số liệu về tốc độ
+
+Nhấp đúp **`orbit.html`** trong thư mục này. Nói: “Vinh lưu vùng cấm cho từng cặp góc. Tôi gom các cặp cùng xoay 90° khi hai hình khớp trên lưới, rồi xoay ngược miền đã tính. Trong 40 file thử, tổng thời gian dựng ban đầu giảm 18,56%, số bộ giữ nguyên ở từng file.” Mở hai sơ đồ file 157, nhấn Checker và Log. Mở bảng 40 file để chỉ cả ba ca chậm. Không nói toàn solver nhanh hơn 18,56% hay điểm thi tăng tương ứng. Xem đối chứng về số bộ bên dưới hình. Trang `index.html` ghi thử nghiệm GLS trước đó.
+
 ## Mở nhanh — không cần chạy lại benchmark
 
 Từ gốc repo `ithackathon2026-fabric-nesting`, mở **`docs/presentation/index.html`** bằng trình duyệt. Có thể nhấp đúp trong File Explorer; không cần Python/server/mạng để xem trang và bốn hình đã lưu.

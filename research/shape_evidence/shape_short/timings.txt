@@ -1,0 +1,319 @@
+set_000913.json base
+nest: phase1 5.326 s, variants ran=16 cut=0, n per variant: 33 34 32 33 32 33 30 33 34 34 32 33 32 33 30 33; kinds=132 nfp=3126 (0.517 ms each, 28.1 vertices), placements=35304 (290.1 us each, thread time), regions=163769, rejected=0; clipper 7.594 s, mean region 16 / clip 109 vertices
+n=34 ub=41 ub_gap=40 util=0.8172 n0=34 variant=8 time=6.805 n1=34 p2_evals_per_s=223205 t_first_gain=-1.000 p2_iters=166 p2_time=1.357 p2_stalled=0 next0=6161.2 stall10=-1.000 stall10_n=34 stall15=-1.000 stall15_n=34 stall20=-1.000 stall20_n=34
+
+set_000913.json shape
+nest: phase1 5.576 s, variants ran=16 cut=0, n per variant: 33 34 32 33 32 33 34 33 34 34 33 33 32 31 32 32; kinds=132 nfp=1930 (0.612 ms each, 26.7 vertices), placements=33264 (328.2 us each, thread time), regions=146346, rejected=0; clipper 8.517 s, mean region 17 / clip 111 vertices
+n=34 ub=41 ub_gap=40 util=0.8172 n0=34 variant=6 time=6.804 n1=34 p2_evals_per_s=249325 t_first_gain=-1.000 p2_iters=101 p2_time=1.087 p2_stalled=0 next0=6022.5 stall10=-1.000 stall10_n=34 stall15=-1.000 stall15_n=34 stall20=-1.000 stall20_n=34
+
+set_000494.json shape
+nest: phase1 4.181 s, variants ran=16 cut=0, n per variant: 17 17 16 16 16 17 17 17 17 17 17 17 16 16 16 16; kinds=100 nfp=1921 (0.718 ms each, 34.0 vertices), placements=20700 (402.3 us each, thread time), regions=119561, rejected=0; clipper 6.194 s, mean region 10 / clip 120 vertices
+n=17 ub=21 ub_gap=20 util=0.8070 n0=17 variant=0 time=6.803 n1=17 p2_evals_per_s=232413 t_first_gain=-1.000 p2_iters=325 p2_time=2.524 p2_stalled=0 next0=6163.9 stall10=-1.000 stall10_n=17 stall15=-1.000 stall15_n=17 stall20=-1.000 stall20_n=17
+
+set_000494.json base
+nest: phase1 6.124 s, variants ran=16 cut=0, n per variant: 17 17 16 16 16 17 17 17 17 17 16 16 16 17 17 17; kinds=100 nfp=2995 (0.811 ms each, 32.6 vertices), placements=21240 (554.0 us each, thread time), regions=129058, rejected=0; clipper 7.938 s, mean region 10 / clip 120 vertices
+n=17 ub=21 ub_gap=20 util=0.8070 n0=17 variant=0 time=6.804 n1=17 p2_evals_per_s=234466 t_first_gain=-1.000 p2_iters=45 p2_time=0.559 p2_stalled=0 next0=6153.5 stall10=-1.000 stall10_n=17 stall15=-1.000 stall15_n=17 stall20=-1.000 stall20_n=17
+
+set_000546.json base
+nest: phase1 4.042 s, variants ran=16 cut=0, n per variant: 11 11 11 10 10 10 10 11 11 11 11 10 10 10 10 11; kinds=120 nfp=3380 (0.716 ms each, 32.7 vertices), placements=15984 (481.8 us each, thread time), regions=94578, rejected=0; clipper 4.221 s, mean region 7 / clip 103 vertices
+n=11 ub=13 ub_gap=13 util=0.7934 n0=11 variant=7 time=6.805 n1=11 p2_evals_per_s=205737 t_first_gain=-1.000 p2_iters=150 p2_time=2.643 p2_stalled=0 next0=6240.0 stall10=-1.000 stall10_n=11 stall15=-1.000 stall15_n=11 stall20=-1.000 stall20_n=11
+
+set_000546.json shape
+nest: phase1 4.388 s, variants ran=16 cut=0, n per variant: 11 11 11 10 10 11 11 11 11 11 11 11 11 10 10 10; kinds=120 nfp=2318 (0.856 ms each, 33.2 vertices), placements=17316 (492.2 us each, thread time), regions=100157, rejected=0; clipper 5.702 s, mean region 7 / clip 106 vertices
+n=11 ub=13 ub_gap=13 util=0.7934 n0=11 variant=7 time=6.803 n1=11 p2_evals_per_s=203703 t_first_gain=-1.000 p2_iters=155 p2_time=2.282 p2_stalled=0 next0=6275.4 stall10=-1.000 stall10_n=11 stall15=-1.000 stall15_n=11 stall20=-1.000 stall20_n=11
+
+set_000478.json shape
+nest: phase1 1.011 s, variants ran=16 cut=0, n per variant: 10 9 9 10 9 10 9 10 10 9 10 9 9 9 10 9; kinds=56 nfp=630 (0.992 ms each, 34.5 vertices), placements=6360 (308.4 us each, thread time), regions=32898, rejected=0; clipper 1.126 s, mean region 8 / clip 68 vertices
+n=10 ub=13 ub_gap=13 util=0.7337 n0=10 variant=3 time=6.804 n1=10 p2_evals_per_s=201619 t_first_gain=-1.000 p2_iters=885 p2_time=5.707 p2_stalled=0 next0=6373.5 stall10=-1.000 stall10_n=10 stall15=-1.000 stall15_n=10 stall20=-1.000 stall20_n=10
+
+set_000478.json base
+nest: phase1 1.281 s, variants ran=16 cut=0, n per variant: 10 9 9 10 9 9 9 10 10 9 9 10 9 9 9 10; kinds=56 nfp=819 (1.121 ms each, 37.9 vertices), placements=6320 (399.9 us each, thread time), regions=34300, rejected=0; clipper 1.275 s, mean region 7 / clip 67 vertices
+n=10 ub=13 ub_gap=13 util=0.7337 n0=10 variant=15 time=6.802 n1=10 p2_evals_per_s=208748 t_first_gain=-1.000 p2_iters=1227 p2_time=5.446 p2_stalled=0 next0=6373.5 stall10=-1.000 stall10_n=10 stall15=-1.000 stall15_n=10 stall20=-1.000 stall20_n=10
+
+set_000972.json base
+nest: phase1 3.353 s, variants ran=16 cut=0, n per variant: 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8; kinds=128 nfp=3408 (0.882 ms each, 34.9 vertices), placements=10336 (635.2 us each, thread time), regions=65018, rejected=0; clipper 2.931 s, mean region 8 / clip 98 vertices
+n=9 ub=11 ub_gap=11 util=0.7711 n0=8 variant=0 time=6.806 n1=9 p2_evals_per_s=184341 t_first_gain=3.509 p2_iters=646 p2_time=3.359 p2_stalled=0 next0=6016.5 stall10=-1.000 stall10_n=9 stall15=-1.000 stall15_n=9 stall20=-1.000 stall20_n=9
+
+set_000972.json shape
+nest: phase1 2.610 s, variants ran=16 cut=0, n per variant: 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8 8; kinds=128 nfp=1933 (0.913 ms each, 34.2 vertices), placements=10336 (494.5 us each, thread time), regions=59975, rejected=0; clipper 2.896 s, mean region 8 / clip 99 vertices
+n=9 ub=11 ub_gap=11 util=0.7711 n0=8 variant=5 time=6.804 n1=9 p2_evals_per_s=212823 t_first_gain=2.762 p2_iters=914 p2_time=4.106 p2_stalled=0 next0=6001.6 stall10=-1.000 stall10_n=9 stall15=-1.000 stall15_n=9 stall20=-1.000 stall20_n=9
+
+set_000431.json shape
+nest: phase1 4.743 s, variants ran=16 cut=0, n per variant: 27 26 25 25 25 27 27 27 27 26 26 26 25 24 25 25; kinds=88 nfp=1491 (0.507 ms each, 24.3 vertices), placements=37296 (249.3 us each, thread time), regions=147321, rejected=0; clipper 7.436 s, mean region 14 / clip 107 vertices
+n=27 ub=32 ub_gap=31 util=0.8253 n0=27 variant=5 time=6.804 n1=27 p2_evals_per_s=205638 t_first_gain=-1.000 p2_iters=61 p2_time=1.883 p2_stalled=0 next0=6213.8 stall10=-1.000 stall10_n=27 stall15=-1.000 stall15_n=27 stall20=-1.000 stall20_n=27
+
+set_000431.json base
+nest: phase1 4.937 s, variants ran=16 cut=0, n per variant: 27 26 25 25 25 24 24 27 27 26 25 25 25 24 24 27; kinds=88 nfp=2186 (0.519 ms each, 25.0 vertices), placements=34160 (268.2 us each, thread time), regions=140474, rejected=0; clipper 6.930 s, mean region 14 / clip 105 vertices
+n=27 ub=32 ub_gap=31 util=0.8253 n0=27 variant=0 time=6.805 n1=27 p2_evals_per_s=251192 t_first_gain=-1.000 p2_iters=66 p2_time=1.730 p2_stalled=0 next0=6227.6 stall10=-1.000 stall10_n=27 stall15=-1.000 stall15_n=27 stall20=-1.000 stall20_n=27
+
+set_000336.json base
+nest: phase1 4.567 s, variants ran=16 cut=0, n per variant: 12 12 11 11 11 11 12 12 12 12 11 11 11 11 12 12; kinds=108 nfp=2857 (1.306 ms each, 38.7 vertices), placements=13440 (666.2 us each, thread time), regions=72658, rejected=0; clipper 4.178 s, mean region 10 / clip 121 vertices
+n=12 ub=15 ub_gap=15 util=0.7586 n0=12 variant=0 time=6.808 n1=12 p2_evals_per_s=130131 t_first_gain=-1.000 p2_iters=91 p2_time=2.110 p2_stalled=0 next0=6284.3 stall10=-1.000 stall10_n=12 stall15=-1.000 stall15_n=12 stall20=-1.000 stall20_n=12
+
+set_000336.json shape
+nest: phase1 3.616 s, variants ran=16 cut=0, n per variant: 12 12 11 11 11 12 12 12 12 12 12 12 11 11 11 11; kinds=108 nfp=1835 (1.217 ms each, 37.8 vertices), placements=13510 (528.5 us each, thread time), regions=69711, rejected=0; clipper 4.275 s, mean region 11 / clip 122 vertices
+n=12 ub=15 ub_gap=15 util=0.7586 n0=12 variant=0 time=6.804 n1=12 p2_evals_per_s=161624 t_first_gain=-1.000 p2_iters=145 p2_time=3.064 p2_stalled=0 next0=6284.3 stall10=-1.000 stall10_n=12 stall15=-1.000 stall15_n=12 stall20=-1.000 stall20_n=12
+
+set_000293.json shape
+nest: phase1 2.801 s, variants ran=16 cut=0, n per variant: 12 11 11 11 11 11 12 11 11 11 11 11 11 11 11 11; kinds=132 nfp=1572 (0.964 ms each, 34.3 vertices), placements=12276 (449.5 us each, thread time), regions=59107, rejected=0; clipper 3.333 s, mean region 11 / clip 104 vertices
+n=12 ub=15 ub_gap=15 util=0.7548 n0=12 variant=6 time=6.804 n1=12 p2_evals_per_s=185182 t_first_gain=-1.000 p2_iters=525 p2_time=3.896 p2_stalled=0 next0=6516.5 stall10=-1.000 stall10_n=12 stall15=-1.000 stall15_n=12 stall20=-1.000 stall20_n=12
+
+set_000293.json base
+nest: phase1 3.546 s, variants ran=16 cut=0, n per variant: 12 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11; kinds=132 nfp=3076 (0.933 ms each, 33.7 vertices), placements=12210 (568.6 us each, thread time), regions=62126, rejected=0; clipper 3.314 s, mean region 10 / clip 105 vertices
+n=12 ub=15 ub_gap=15 util=0.7548 n0=12 variant=0 time=6.807 n1=12 p2_evals_per_s=207247 t_first_gain=-1.000 p2_iters=470 p2_time=3.162 p2_stalled=0 next0=6516.5 stall10=-1.000 stall10_n=12 stall15=-1.000 stall15_n=12 stall20=-1.000 stall20_n=12
+
+set_000260.json base
+nest: phase1 1.710 s, variants ran=16 cut=0, n per variant: 24 24 23 23 23 21 22 25 25 24 23 23 23 21 22 24; kinds=56 nfp=768 (1.198 ms each, 38.7 vertices), placements=10800 (308.9 us each, thread time), regions=47718, rejected=0; clipper 2.016 s, mean region 12 / clip 77 vertices
+n=25 ub=31 ub_gap=31 util=0.7923 n0=25 variant=7 time=6.802 n1=25 p2_evals_per_s=191591 t_first_gain=-1.000 p2_iters=1027 p2_time=4.993 p2_stalled=0 next0=6366.9 stall10=-1.000 stall10_n=25 stall15=-1.000 stall15_n=25 stall20=-1.000 stall20_n=25
+
+set_000260.json shape
+nest: phase1 1.199 s, variants ran=16 cut=0, n per variant: 24 24 23 23 23 24 24 25 25 24 24 24 23 23 23 23; kinds=56 nfp=416 (0.904 ms each, 37.3 vertices), placements=9864 (234.1 us each, thread time), regions=41460, rejected=0; clipper 1.612 s, mean region 12 / clip 79 vertices
+n=25 ub=31 ub_gap=31 util=0.7923 n0=25 variant=7 time=6.808 n1=25 p2_evals_per_s=187292 t_first_gain=-1.000 p2_iters=918 p2_time=5.514 p2_stalled=0 next0=6366.9 stall10=-1.000 stall10_n=25 stall15=-1.000 stall15_n=25 stall20=-1.000 stall20_n=25
+
+set_000055.json shape
+nest: phase1 2.557 s, variants ran=16 cut=0, n per variant: 15 14 13 14 13 15 14 14 15 14 15 14 13 13 13 13; kinds=100 nfp=1192 (0.886 ms each, 36.0 vertices), placements=11088 (447.3 us each, thread time), regions=69137, rejected=0; clipper 3.492 s, mean region 7 / clip 107 vertices
+n=15 ub=18 ub_gap=18 util=0.7960 n0=15 variant=8 time=6.823 n1=15 p2_evals_per_s=205398 t_first_gain=-1.000 p2_iters=306 p2_time=4.163 p2_stalled=0 next0=6432.1 stall10=-1.000 stall10_n=15 stall15=-1.000 stall15_n=15 stall20=-1.000 stall20_n=15
+
+set_000055.json base
+nest: phase1 3.443 s, variants ran=16 cut=0, n per variant: 15 14 13 14 13 13 13 14 15 14 13 14 13 13 13 15; kinds=100 nfp=2021 (1.082 ms each, 36.4 vertices), placements=10416 (638.7 us each, thread time), regions=66186, rejected=0; clipper 3.889 s, mean region 6 / clip 104 vertices
+n=15 ub=18 ub_gap=18 util=0.7960 n0=15 variant=8 time=6.805 n1=15 p2_evals_per_s=203011 t_first_gain=-1.000 p2_iters=189 p2_time=3.246 p2_stalled=0 next0=6432.1 stall10=-1.000 stall10_n=15 stall15=-1.000 stall15_n=15 stall20=-1.000 stall20_n=15
+
+set_000079.json base
+nest: phase1 2.510 s, variants ran=16 cut=0, n per variant: 12 12 12 12 12 12 13 12 12 12 12 12 12 12 13 12; kinds=92 nfp=1487 (0.981 ms each, 36.9 vertices), placements=11716 (419.9 us each, thread time), regions=59515, rejected=0; clipper 2.781 s, mean region 15 / clip 93 vertices
+n=13 ub=16 ub_gap=16 util=0.7723 n0=13 variant=6 time=6.810 n1=13 p2_evals_per_s=194050 t_first_gain=-1.000 p2_iters=709 p2_time=4.197 p2_stalled=0 next0=6525.5 stall10=-1.000 stall10_n=13 stall15=-1.000 stall15_n=13 stall20=-1.000 stall20_n=13
+
+set_000079.json shape
+nest: phase1 2.187 s, variants ran=16 cut=0, n per variant: 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12; kinds=92 nfp=737 (1.365 ms each, 38.0 vertices), placements=11600 (365.5 us each, thread time), regions=55493, rejected=0; clipper 2.742 s, mean region 15 / clip 93 vertices
+n=13 ub=16 ub_gap=16 util=0.7723 n0=12 variant=10 time=6.804 n1=13 p2_evals_per_s=176532 t_first_gain=3.583 p2_iters=597 p2_time=4.516 p2_stalled=0 next0=6058.4 stall10=-1.000 stall10_n=13 stall15=-1.000 stall15_n=13 stall20=-1.000 stall20_n=13
+
+set_000580.json shape
+nest: phase1 3.604 s, variants ran=16 cut=0, n per variant: 10 10 9 9 9 10 10 10 10 10 10 10 9 9 9 9; kinds=104 nfp=2174 (0.711 ms each, 30.6 vertices), placements=12493 (567.7 us each, thread time), regions=89438, rejected=0; clipper 4.816 s, mean region 6 / clip 109 vertices
+n=10 ub=13 ub_gap=12 util=0.7683 n0=10 variant=0 time=6.806 n1=10 p2_evals_per_s=191357 t_first_gain=-1.000 p2_iters=273 p2_time=3.072 p2_stalled=0 next0=6424.6 stall10=-1.000 stall10_n=10 stall15=-1.000 stall15_n=10 stall20=-1.000 stall20_n=10
+
+set_000580.json base
+nest: phase1 4.739 s, variants ran=16 cut=0, n per variant: 10 10 9 9 9 9 9 10 10 10 9 9 9 9 9 10; kinds=104 nfp=3158 (0.842 ms each, 30.9 vertices), placements=11470 (794.5 us each, thread time), regions=86857, rejected=0; clipper 5.380 s, mean region 6 / clip 107 vertices
+n=10 ub=13 ub_gap=12 util=0.7683 n0=10 variant=0 time=6.804 n1=10 p2_evals_per_s=192916 t_first_gain=-1.000 p2_iters=163 p2_time=1.934 p2_stalled=0 next0=6424.6 stall10=-1.000 stall10_n=10 stall15=-1.000 stall15_n=10 stall20=-1.000 stall20_n=10
+
+set_000689.json base
+nest: phase1 2.425 s, variants ran=16 cut=0, n per variant: 18 18 16 18 16 16 16 18 18 18 16 18 16 16 16 18; kinds=68 nfp=923 (0.988 ms each, 37.5 vertices), placements=16704 (276.5 us each, thread time), regions=77152, rejected=0; clipper 3.190 s, mean region 14 / clip 96 vertices
+n=18 ub=23 ub_gap=22 util=0.7755 n0=18 variant=0 time=6.805 n1=18 p2_evals_per_s=194644 t_first_gain=-1.000 p2_iters=442 p2_time=4.259 p2_stalled=0 next0=6203.7 stall10=-1.000 stall10_n=18 stall15=-1.000 stall15_n=18 stall20=-1.000 stall20_n=18
+
+set_000689.json shape
+nest: phase1 2.190 s, variants ran=16 cut=0, n per variant: 18 18 16 18 16 18 18 18 18 18 18 18 16 16 16 16; kinds=68 nfp=591 (0.958 ms each, 36.1 vertices), placements=17712 (243.3 us each, thread time), regions=78520, rejected=0; clipper 3.229 s, mean region 15 / clip 96 vertices
+n=18 ub=23 ub_gap=22 util=0.7755 n0=18 variant=0 time=6.806 n1=18 p2_evals_per_s=179761 t_first_gain=-1.000 p2_iters=580 p2_time=4.495 p2_stalled=0 next0=6241.1 stall10=-1.000 stall10_n=18 stall15=-1.000 stall15_n=18 stall20=-1.000 stall20_n=18
+
+set_000204.json shape
+nest: phase1 3.090 s, variants ran=16 cut=0, n per variant: 20 20 19 19 19 20 20 20 20 20 20 20 19 18 19 19; kinds=120 nfp=2140 (0.536 ms each, 28.1 vertices), placements=20460 (297.6 us each, thread time), regions=84206, rejected=0; clipper 4.167 s, mean region 17 / clip 116 vertices
+n=20 ub=25 ub_gap=25 util=0.7767 n0=20 variant=7 time=6.805 n1=20 p2_evals_per_s=233408 t_first_gain=-1.000 p2_iters=191 p2_time=3.557 p2_stalled=0 next0=6054.3 stall10=-1.000 stall10_n=20 stall15=-1.000 stall15_n=20 stall20=-1.000 stall20_n=20
+
+set_000204.json base
+nest: phase1 3.748 s, variants ran=16 cut=0, n per variant: 20 20 19 19 19 19 18 20 20 20 19 19 19 19 18 20; kinds=120 nfp=3342 (0.601 ms each, 28.4 vertices), placements=20832 (351.0 us each, thread time), regions=91006, rejected=0; clipper 4.460 s, mean region 16 / clip 115 vertices
+n=20 ub=25 ub_gap=25 util=0.7767 n0=20 variant=7 time=6.806 n1=20 p2_evals_per_s=188649 t_first_gain=-1.000 p2_iters=118 p2_time=2.897 p2_stalled=0 next0=6054.3 stall10=-1.000 stall10_n=20 stall15=-1.000 stall15_n=20 stall20=-1.000 stall20_n=20
+
+set_000379.json base
+nest: phase1 2.435 s, variants ran=16 cut=0, n per variant: 6 6 6 6 6 6 6 6 6 6 6 6 6 6 6 6; kinds=96 nfp=2486 (0.833 ms each, 36.2 vertices), placements=6864 (699.1 us each, thread time), regions=58894, rejected=0; clipper 2.322 s, mean region 4 / clip 88 vertices
+n=6 ub=8 ub_gap=8 util=0.7014 n0=6 variant=15 time=6.803 n1=6 p2_evals_per_s=229064 t_first_gain=-1.000 p2_iters=763 p2_time=4.296 p2_stalled=0 next0=6144.6 stall10=-1.000 stall10_n=6 stall15=-1.000 stall15_n=6 stall20=-1.000 stall20_n=6
+
+set_000379.json shape
+nest: phase1 1.860 s, variants ran=16 cut=0, n per variant: 6 6 6 6 6 6 6 6 6 6 6 6 6 6 6 6; kinds=96 nfp=1607 (0.773 ms each, 34.1 vertices), placements=6864 (531.3 us each, thread time), regions=54173, rejected=0; clipper 2.131 s, mean region 4 / clip 87 vertices
+n=6 ub=8 ub_gap=8 util=0.7014 n0=6 variant=6 time=6.803 n1=6 p2_evals_per_s=192159 t_first_gain=-1.000 p2_iters=558 p2_time=4.869 p2_stalled=0 next0=6144.6 stall10=-1.000 stall10_n=6 stall15=-1.000 stall15_n=6 stall20=-1.000 stall20_n=6
+
+set_000486.json shape
+nest: phase1 1.898 s, variants ran=16 cut=0, n per variant: 18 18 17 18 17 18 18 18 18 18 18 18 17 16 17 17; kinds=64 nfp=551 (0.810 ms each, 29.6 vertices), placements=11920 (310.1 us each, thread time), regions=57451, rejected=0; clipper 2.737 s, mean region 15 / clip 82 vertices
+n=18 ub=23 ub_gap=23 util=0.7581 n0=18 variant=0 time=6.804 n1=18 p2_evals_per_s=203401 t_first_gain=-1.000 p2_iters=380 p2_time=4.804 p2_stalled=0 next0=6079.2 stall10=-1.000 stall10_n=18 stall15=-1.000 stall15_n=18 stall20=-1.000 stall20_n=18
+
+set_000486.json base
+nest: phase1 1.945 s, variants ran=16 cut=0, n per variant: 18 18 17 18 17 16 16 18 18 18 17 18 17 16 16 18; kinds=64 nfp=908 (0.763 ms each, 29.6 vertices), placements=12800 (290.7 us each, thread time), regions=65305, rejected=0; clipper 2.559 s, mean region 15 / clip 79 vertices
+n=18 ub=23 ub_gap=23 util=0.7581 n0=18 variant=0 time=6.802 n1=18 p2_evals_per_s=230820 t_first_gain=-1.000 p2_iters=599 p2_time=4.765 p2_stalled=0 next0=6079.2 stall10=-1.000 stall10_n=18 stall15=-1.000 stall15_n=18 stall20=-1.000 stall20_n=18
+
+set_000249.json base
+nest: phase1 3.080 s, variants ran=16 cut=0, n per variant: 13 13 12 13 12 13 13 13 13 13 12 13 12 13 13 13; kinds=104 nfp=2349 (0.764 ms each, 29.1 vertices), placements=13568 (441.0 us each, thread time), regions=70079, rejected=0; clipper 3.546 s, mean region 11 / clip 92 vertices
+n=14 ub=17 ub_gap=17 util=0.8015 n0=13 variant=1 time=6.806 n1=14 p2_evals_per_s=175507 t_first_gain=3.565 p2_iters=449 p2_time=3.631 p2_stalled=0 next0=6061.1 stall10=-1.000 stall10_n=14 stall15=-1.000 stall15_n=14 stall20=-1.000 stall20_n=14
+
+set_000249.json shape
+nest: phase1 2.251 s, variants ran=16 cut=0, n per variant: 13 13 12 13 12 13 13 13 13 13 13 13 12 12 12 12; kinds=104 nfp=1483 (0.663 ms each, 28.4 vertices), placements=13440 (329.9 us each, thread time), regions=65574, rejected=0; clipper 3.015 s, mean region 12 / clip 91 vertices
+n=14 ub=17 ub_gap=17 util=0.8015 n0=13 variant=11 time=6.804 n1=14 p2_evals_per_s=191590 t_first_gain=3.417 p2_iters=807 p2_time=4.473 p2_stalled=0 next0=6061.1 stall10=-1.000 stall10_n=14 stall15=-1.000 stall15_n=14 stall20=-1.000 stall20_n=14
+
+set_000591.json shape
+nest: phase1 2.168 s, variants ran=16 cut=0, n per variant: 18 18 16 18 16 18 18 18 18 18 18 18 16 16 16 16; kinds=80 nfp=892 (0.806 ms each, 29.2 vertices), placements=12844 (333.3 us each, thread time), regions=61622, rejected=0; clipper 2.966 s, mean region 9 / clip 83 vertices
+n=18 ub=24 ub_gap=23 util=0.7392 n0=18 variant=3 time=6.804 n1=18 p2_evals_per_s=310682 t_first_gain=-1.000 p2_iters=1088 p2_time=4.533 p2_stalled=0 next0=6018.3 stall10=-1.000 stall10_n=18 stall15=-1.000 stall15_n=18 stall20=-1.000 stall20_n=18
+
+set_000591.json base
+nest: phase1 2.271 s, variants ran=16 cut=0, n per variant: 18 18 16 18 16 16 16 18 18 18 16 18 16 16 16 18; kinds=80 nfp=1417 (0.690 ms each, 29.8 vertices), placements=13376 (329.7 us each, thread time), regions=70575, rejected=0; clipper 2.851 s, mean region 8 / clip 80 vertices
+n=18 ub=24 ub_gap=23 util=0.7392 n0=18 variant=3 time=6.803 n1=18 p2_evals_per_s=333732 t_first_gain=-1.000 p2_iters=1266 p2_time=4.437 p2_stalled=0 next0=6020.2 stall10=-1.000 stall10_n=18 stall15=-1.000 stall15_n=18 stall20=-1.000 stall20_n=18
+
+set_000939.json base
+nest: phase1 6.780 s, variants ran=15 cut=2, n per variant: 32 32 31 30 31 32 32 32 33 32 31 30 31 32 31 0; kinds=92 nfp=2211 (0.908 ms each, 31.5 vertices), placements=34331 (393.7 us each, thread time), regions=135816, rejected=0; clipper 9.762 s, mean region 26 / clip 121 vertices
+n=33 ub=40 ub_gap=39 util=0.8113 n0=33 variant=8 time=6.953 n1=33 p2_evals_per_s=0 t_first_gain=-1.000 p2_iters=0 p2_time=0.001 p2_stalled=0 next0=6202.4 stall10=-1.000 stall10_n=33 stall15=-1.000 stall15_n=33 stall20=-1.000 stall20_n=33
+
+set_000939.json shape
+nest: phase1 5.436 s, variants ran=16 cut=0, n per variant: 32 32 31 30 31 32 32 32 33 32 32 32 31 32 31 31; kinds=92 nfp=1142 (0.826 ms each, 34.7 vertices), placements=39730 (268.6 us each, thread time), regions=151231, rejected=0; clipper 8.474 s, mean region 26 / clip 121 vertices
+n=33 ub=40 ub_gap=39 util=0.8113 n0=33 variant=8 time=6.805 n1=33 p2_evals_per_s=209739 t_first_gain=-1.000 p2_iters=84 p2_time=1.212 p2_stalled=0 next0=6202.4 stall10=-1.000 stall10_n=33 stall15=-1.000 stall15_n=33 stall20=-1.000 stall20_n=33
+
+set_000532.json shape
+nest: phase1 1.660 s, variants ran=16 cut=0, n per variant: 19 19 18 19 19 19 19 20 19 19 19 19 19 18 19 19; kinds=56 nfp=412 (1.123 ms each, 37.2 vertices), placements=12478 (262.7 us each, thread time), regions=46479, rejected=0; clipper 2.398 s, mean region 15 / clip 67 vertices
+n=20 ub=25 ub_gap=25 util=0.7697 n0=20 variant=7 time=6.803 n1=20 p2_evals_per_s=174205 t_first_gain=-1.000 p2_iters=634 p2_time=5.007 p2_stalled=0 next0=6147.5 stall10=-1.000 stall10_n=20 stall15=-1.000 stall15_n=20 stall20=-1.000 stall20_n=20
+
+set_000532.json base
+nest: phase1 1.228 s, variants ran=16 cut=0, n per variant: 19 19 18 19 19 19 18 20 19 19 18 19 19 19 18 19; kinds=56 nfp=669 (0.945 ms each, 38.3 vertices), placements=12478 (192.7 us each, thread time), regions=51580, rejected=0; clipper 1.461 s, mean region 15 / clip 66 vertices
+n=20 ub=25 ub_gap=25 util=0.7697 n0=20 variant=7 time=6.804 n1=20 p2_evals_per_s=204415 t_first_gain=-1.000 p2_iters=1188 p2_time=5.488 p2_stalled=0 next0=6147.5 stall10=-1.000 stall10_n=20 stall15=-1.000 stall15_n=20 stall20=-1.000 stall20_n=20
+
+set_000256.json base
+nest: phase1 5.578 s, variants ran=16 cut=0, n per variant: 10 10 10 11 10 10 10 10 10 10 10 11 10 10 10 11; kinds=124 nfp=3214 (0.986 ms each, 32.3 vertices), placements=13020 (831.9 us each, thread time), regions=84230, rejected=0; clipper 6.530 s, mean region 8 / clip 121 vertices
+n=11 ub=14 ub_gap=13 util=0.7824 n0=11 variant=15 time=6.805 n1=11 p2_evals_per_s=240919 t_first_gain=-1.000 p2_iters=78 p2_time=1.100 p2_stalled=0 next0=6486.9 stall10=-1.000 stall10_n=11 stall15=-1.000 stall15_n=11 stall20=-1.000 stall20_n=11
+
+set_000256.json shape
+nest: phase1 3.359 s, variants ran=16 cut=0, n per variant: 10 10 10 11 10 10 10 10 10 10 10 11 10 10 10 10; kinds=124 nfp=2122 (0.652 ms each, 31.2 vertices), placements=12600 (526.2 us each, thread time), regions=77029, rejected=0; clipper 4.603 s, mean region 8 / clip 123 vertices
+n=11 ub=14 ub_gap=13 util=0.7824 n0=11 variant=11 time=6.804 n1=11 p2_evals_per_s=282984 t_first_gain=-1.000 p2_iters=1043 p2_time=3.319 p2_stalled=0 next0=6448.6 stall10=-1.000 stall10_n=11 stall15=-1.000 stall15_n=11 stall20=-1.000 stall20_n=11
+
+set_000601.json shape
+nest: phase1 5.583 s, variants ran=16 cut=0, n per variant: 21 21 19 19 19 20 21 21 21 21 20 21 19 19 19 19; kinds=124 nfp=2361 (0.509 ms each, 27.2 vertices), placements=29645 (364.4 us each, thread time), regions=135126, rejected=0; clipper 8.417 s, mean region 13 / clip 122 vertices
+n=21 ub=25 ub_gap=24 util=0.8358 n0=21 variant=0 time=6.804 n1=21 p2_evals_per_s=240963 t_first_gain=-1.000 p2_iters=76 p2_time=0.986 p2_stalled=0 next0=6289.4 stall10=-1.000 stall10_n=21 stall15=-1.000 stall15_n=21 stall20=-1.000 stall20_n=21
+
+set_000601.json base
+nest: phase1 5.239 s, variants ran=16 cut=0, n per variant: 21 21 19 19 19 19 20 21 21 21 19 19 19 19 20 21; kinds=124 nfp=3691 (0.507 ms each, 28.2 vertices), placements=28840 (355.5 us each, thread time), regions=137593, rejected=0; clipper 7.290 s, mean region 13 / clip 120 vertices
+n=21 ub=25 ub_gap=24 util=0.8358 n0=21 variant=0 time=6.805 n1=21 p2_evals_per_s=247075 t_first_gain=-1.000 p2_iters=122 p2_time=1.424 p2_stalled=0 next0=6275.4 stall10=-1.000 stall10_n=21 stall15=-1.000 stall15_n=21 stall20=-1.000 stall20_n=21
+
+set_000417.json base
+nest: phase1 1.721 s, variants ran=16 cut=0, n per variant: 17 18 17 17 17 17 17 17 17 18 17 17 17 17 17 17; kinds=56 nfp=879 (1.070 ms each, 40.6 vertices), placements=11960 (278.3 us each, thread time), regions=52999, rejected=0; clipper 1.957 s, mean region 12 / clip 79 vertices
+n=18 ub=22 ub_gap=22 util=0.7952 n0=18 variant=1 time=6.803 n1=18 p2_evals_per_s=191261 t_first_gain=-1.000 p2_iters=907 p2_time=5.000 p2_stalled=0 next0=6394.3 stall10=-1.000 stall10_n=18 stall15=-1.000 stall15_n=18 stall20=-1.000 stall20_n=18
+
+set_000417.json shape
+nest: phase1 1.426 s, variants ran=16 cut=0, n per variant: 17 18 17 17 17 18 17 17 17 18 17 18 17 17 17 17; kinds=56 nfp=551 (1.028 ms each, 38.4 vertices), placements=12720 (218.0 us each, thread time), regions=53952, rejected=0; clipper 1.873 s, mean region 13 / clip 80 vertices
+n=18 ub=22 ub_gap=22 util=0.7952 n0=18 variant=1 time=6.803 n1=18 p2_evals_per_s=232168 t_first_gain=-1.000 p2_iters=712 p2_time=5.283 p2_stalled=0 next0=6394.3 stall10=-1.000 stall10_n=18 stall15=-1.000 stall15_n=18 stall20=-1.000 stall20_n=18
+
+set_000568.json shape
+nest: phase1 2.179 s, variants ran=16 cut=0, n per variant: 29 30 27 29 29 29 29 29 29 30 30 30 28 27 29 29; kinds=64 nfp=513 (0.737 ms each, 33.7 vertices), placements=22202 (194.9 us each, thread time), regions=86968, rejected=0; clipper 3.382 s, mean region 13 / clip 84 vertices
+n=30 ub=37 ub_gap=36 util=0.8001 n0=30 variant=1 time=6.802 n1=30 p2_evals_per_s=200892 t_first_gain=-1.000 p2_iters=330 p2_time=4.510 p2_stalled=0 next0=6201.8 stall10=-1.000 stall10_n=30 stall15=-1.000 stall15_n=30 stall20=-1.000 stall20_n=30
+
+set_000568.json base
+nest: phase1 2.313 s, variants ran=16 cut=0, n per variant: 29 30 27 29 29 28 28 29 29 30 27 29 29 28 28 29; kinds=64 nfp=935 (0.755 ms each, 33.4 vertices), placements=20604 (211.3 us each, thread time), regions=85191, rejected=0; clipper 3.122 s, mean region 13 / clip 84 vertices
+n=30 ub=37 ub_gap=36 util=0.8001 n0=30 variant=1 time=6.803 n1=30 p2_evals_per_s=252272 t_first_gain=-1.000 p2_iters=608 p2_time=4.372 p2_stalled=0 next0=6201.8 stall10=-1.000 stall10_n=30 stall15=-1.000 stall15_n=30 stall20=-1.000 stall20_n=30
+
+set_000696.json base
+nest: phase1 1.790 s, variants ran=16 cut=0, n per variant: 22 22 21 21 21 20 20 22 22 22 21 21 21 20 20 22; kinds=60 nfp=805 (0.831 ms each, 35.8 vertices), placements=14115 (250.5 us each, thread time), regions=64743, rejected=0; clipper 2.482 s, mean region 17 / clip 87 vertices
+n=23 ub=29 ub_gap=29 util=0.7765 n0=22 variant=0 time=6.803 n1=23 p2_evals_per_s=188849 t_first_gain=2.015 p2_iters=560 p2_time=4.920 p2_stalled=0 next0=6000.4 stall10=-1.000 stall10_n=23 stall15=-1.000 stall15_n=23 stall20=-1.000 stall20_n=23
+
+set_000696.json shape
+nest: phase1 1.460 s, variants ran=16 cut=0, n per variant: 22 22 21 21 21 22 22 22 22 22 22 22 21 21 21 21; kinds=60 nfp=433 (0.796 ms each, 34.9 vertices), placements=13005 (215.0 us each, thread time), regions=53957, rejected=0; clipper 2.124 s, mean region 16 / clip 89 vertices
+n=23 ub=29 ub_gap=29 util=0.7765 n0=22 variant=0 time=6.804 n1=23 p2_evals_per_s=178613 t_first_gain=1.850 p2_iters=697 p2_time=5.256 p2_stalled=0 next0=6000.4 stall10=-1.000 stall10_n=23 stall15=-1.000 stall15_n=23 stall20=-1.000 stall20_n=23
+
+set_000788.json shape
+nest: phase1 4.522 s, variants ran=16 cut=0, n per variant: 14 14 13 14 13 14 14 14 14 14 14 14 13 13 13 13; kinds=124 nfp=1922 (0.821 ms each, 34.0 vertices), placements=23280 (382.6 us each, thread time), regions=117214, rejected=0; clipper 6.490 s, mean region 14 / clip 122 vertices
+n=14 ub=17 ub_gap=17 util=0.7862 n0=14 variant=0 time=6.805 n1=14 p2_evals_per_s=230815 t_first_gain=-1.000 p2_iters=103 p2_time=2.149 p2_stalled=0 next0=6166.6 stall10=-1.000 stall10_n=14 stall15=-1.000 stall15_n=14 stall20=-1.000 stall20_n=14
+
+set_000788.json base
+nest: phase1 5.128 s, variants ran=16 cut=0, n per variant: 14 14 13 14 13 13 13 14 14 14 13 14 13 13 13 14; kinds=124 nfp=3174 (0.819 ms each, 34.1 vertices), placements=22080 (445.5 us each, thread time), regions=116878, rejected=0; clipper 6.412 s, mean region 14 / clip 123 vertices
+n=14 ub=17 ub_gap=17 util=0.7862 n0=14 variant=0 time=6.804 n1=14 p2_evals_per_s=216474 t_first_gain=-1.000 p2_iters=73 p2_time=1.549 p2_stalled=0 next0=6166.6 stall10=-1.000 stall10_n=14 stall15=-1.000 stall15_n=14 stall20=-1.000 stall20_n=14
+
+set_000170.json base
+nest: phase1 3.248 s, variants ran=16 cut=0, n per variant: 19 19 18 19 17 18 18 19 19 19 18 19 17 18 18 19; kinds=104 nfp=2200 (0.588 ms each, 29.7 vertices), placements=19448 (319.6 us each, thread time), regions=94030, rejected=0; clipper 4.228 s, mean region 12 / clip 105 vertices
+n=19 ub=24 ub_gap=23 util=0.7904 n0=19 variant=1 time=6.805 n1=19 p2_evals_per_s=212251 t_first_gain=-1.000 p2_iters=369 p2_time=3.440 p2_stalled=0 next0=6213.2 stall10=-1.000 stall10_n=19 stall15=-1.000 stall15_n=19 stall20=-1.000 stall20_n=19
+
+set_000170.json shape
+nest: phase1 2.856 s, variants ran=16 cut=0, n per variant: 19 19 18 19 17 19 19 19 19 19 19 19 18 18 18 17; kinds=104 nfp=1228 (0.625 ms each, 31.1 vertices), placements=20488 (272.7 us each, thread time), regions=96278, rejected=0; clipper 4.186 s, mean region 12 / clip 105 vertices
+n=19 ub=24 ub_gap=23 util=0.7904 n0=19 variant=6 time=6.803 n1=19 p2_evals_per_s=218949 t_first_gain=-1.000 p2_iters=503 p2_time=3.840 p2_stalled=0 next0=6213.2 stall10=-1.000 stall10_n=19 stall15=-1.000 stall15_n=19 stall20=-1.000 stall20_n=19
+
+set_000812.json shape
+nest: phase1 3.197 s, variants ran=16 cut=0, n per variant: 13 13 12 13 12 13 13 13 13 13 13 13 12 12 12 12; kinds=124 nfp=1913 (0.901 ms each, 37.8 vertices), placements=13440 (462.5 us each, thread time), regions=71181, rejected=0; clipper 3.980 s, mean region 12 / clip 131 vertices
+n=13 ub=17 ub_gap=16 util=0.7561 n0=13 variant=0 time=6.804 n1=13 p2_evals_per_s=232231 t_first_gain=-1.000 p2_iters=407 p2_time=3.478 p2_stalled=0 next0=6096.0 stall10=-1.000 stall10_n=13 stall15=-1.000 stall15_n=13 stall20=-1.000 stall20_n=13
+
+set_000812.json base
+nest: phase1 4.558 s, variants ran=16 cut=0, n per variant: 13 13 12 13 12 12 12 13 13 13 12 13 12 12 12 13; kinds=124 nfp=3095 (1.007 ms each, 37.5 vertices), placements=13312 (658.3 us each, thread time), regions=74697, rejected=0; clipper 4.800 s, mean region 11 / clip 131 vertices
+n=13 ub=17 ub_gap=16 util=0.7561 n0=13 variant=0 time=6.805 n1=13 p2_evals_per_s=191911 t_first_gain=-1.000 p2_iters=170 p2_time=2.097 p2_stalled=0 next0=6098.7 stall10=-1.000 stall10_n=13 stall15=-1.000 stall15_n=13 stall20=-1.000 stall20_n=13
+
+set_000729.json base
+nest: phase1 4.949 s, variants ran=16 cut=0, n per variant: 25 25 24 24 25 23 24 25 25 25 24 24 25 23 24 25; kinds=120 nfp=3223 (0.457 ms each, 26.5 vertices), placements=28652 (332.6 us each, thread time), regions=130352, rejected=0; clipper 7.146 s, mean region 14 / clip 123 vertices
+n=25 ub=30 ub_gap=30 util=0.8093 n0=25 variant=8 time=6.804 n1=25 p2_evals_per_s=288034 t_first_gain=-1.000 p2_iters=86 p2_time=1.721 p2_stalled=0 next0=6124.5 stall10=-1.000 stall10_n=25 stall15=-1.000 stall15_n=25 stall20=-1.000 stall20_n=25
+
+set_000729.json shape
+nest: phase1 5.425 s, variants ran=16 cut=0, n per variant: 25 25 24 24 25 25 24 25 25 25 25 25 24 23 24 24; kinds=120 nfp=1955 (0.423 ms each, 24.4 vertices), placements=29464 (364.0 us each, thread time), regions=130090, rejected=0; clipper 8.745 s, mean region 15 / clip 124 vertices
+n=25 ub=30 ub_gap=30 util=0.8093 n0=25 variant=5 time=6.805 n1=25 p2_evals_per_s=219234 t_first_gain=-1.000 p2_iters=45 p2_time=1.211 p2_stalled=0 next0=6095.1 stall10=-1.000 stall10_n=25 stall15=-1.000 stall15_n=25 stall20=-1.000 stall20_n=25
+
+set_000911.json shape
+nest: phase1 1.207 s, variants ran=16 cut=0, n per variant: 23 23 20 22 20 23 23 23 23 23 23 23 20 20 20 20; kinds=48 nfp=271 (0.708 ms each, 33.3 vertices), placements=10584 (218.5 us each, thread time), regions=44460, rejected=0; clipper 1.731 s, mean region 16 / clip 89 vertices
+n=23 ub=30 ub_gap=30 util=0.7508 n0=23 variant=0 time=6.802 n1=23 p2_evals_per_s=202442 t_first_gain=-1.000 p2_iters=824 p2_time=5.510 p2_stalled=0 next0=6147.6 stall10=-1.000 stall10_n=23 stall15=-1.000 stall15_n=23 stall20=-1.000 stall20_n=23
+
+set_000911.json base
+nest: phase1 1.494 s, variants ran=16 cut=0, n per variant: 23 23 20 22 20 20 19 23 23 23 20 22 20 20 20 23; kinds=48 nfp=460 (0.818 ms each, 34.5 vertices), placements=11940 (241.5 us each, thread time), regions=53718, rejected=0; clipper 2.051 s, mean region 15 / clip 85 vertices
+n=23 ub=30 ub_gap=30 util=0.7508 n0=23 variant=0 time=6.803 n1=23 p2_evals_per_s=166483 t_first_gain=-1.000 p2_iters=699 p2_time=5.170 p2_stalled=0 next0=6147.6 stall10=-1.000 stall10_n=23 stall15=-1.000 stall15_n=23 stall20=-1.000 stall20_n=23
+
+set_000883.json base
+nest: phase1 2.569 s, variants ran=16 cut=0, n per variant: 12 11 10 11 10 10 10 11 12 11 10 11 10 10 10 12; kinds=112 nfp=2525 (0.532 ms each, 27.1 vertices), placements=14467 (340.0 us each, thread time), regions=75647, rejected=0; clipper 2.874 s, mean region 10 / clip 86 vertices
+n=12 ub=14 ub_gap=14 util=0.8272 n0=12 variant=0 time=6.809 n1=12 p2_evals_per_s=200435 t_first_gain=-1.000 p2_iters=201 p2_time=4.148 p2_stalled=0 next0=6475.7 stall10=-1.000 stall10_n=12 stall15=-1.000 stall15_n=12 stall20=-1.000 stall20_n=12
+
+set_000883.json shape
+nest: phase1 2.501 s, variants ran=16 cut=0, n per variant: 12 11 10 11 10 12 11 11 12 11 12 11 10 10 10 10; kinds=112 nfp=1751 (0.548 ms each, 25.8 vertices), placements=15096 (327.1 us each, thread time), regions=76945, rejected=0; clipper 3.414 s, mean region 9 / clip 90 vertices
+n=12 ub=14 ub_gap=14 util=0.8272 n0=12 variant=5 time=6.805 n1=12 p2_evals_per_s=197743 t_first_gain=-1.000 p2_iters=201 p2_time=4.201 p2_stalled=0 next0=6475.7 stall10=-1.000 stall10_n=12 stall15=-1.000 stall15_n=12 stall20=-1.000 stall20_n=12
+
+set_000201.json shape
+nest: phase1 1.627 s, variants ran=16 cut=0, n per variant: 17 17 17 17 17 17 17 17 17 17 17 17 17 17 17 17; kinds=64 nfp=927 (0.795 ms each, 34.1 vertices), placements=10640 (299.4 us each, thread time), regions=54692, rejected=0; clipper 2.046 s, mean region 7 / clip 88 vertices
+n=18 ub=21 ub_gap=21 util=0.8229 n0=17 variant=0 time=6.806 n1=18 p2_evals_per_s=151899 t_first_gain=3.470 p2_iters=779 p2_time=5.081 p2_stalled=0 next0=6003.1 stall10=-1.000 stall10_n=18 stall15=-1.000 stall15_n=18 stall20=-1.000 stall20_n=18
+
+set_000201.json base
+nest: phase1 2.020 s, variants ran=16 cut=0, n per variant: 17 17 17 17 17 16 16 17 17 17 17 17 17 16 16 17; kinds=64 nfp=1265 (0.848 ms each, 32.6 vertices), placements=10488 (370.5 us each, thread time), regions=55759, rejected=0; clipper 2.189 s, mean region 6 / clip 86 vertices
+n=17 ub=21 ub_gap=21 util=0.7772 n0=17 variant=0 time=6.805 n1=17 p2_evals_per_s=162703 t_first_gain=-1.000 p2_iters=605 p2_time=4.670 p2_stalled=0 next0=6003.1 stall10=-1.000 stall10_n=17 stall15=-1.000 stall15_n=17 stall20=-1.000 stall20_n=17
+
+set_000819.json base
+nest: phase1 1.990 s, variants ran=16 cut=0, n per variant: 13 14 13 13 13 13 12 14 13 14 13 13 12 12 12 13; kinds=76 nfp=1302 (1.191 ms each, 42.9 vertices), placements=9960 (388.9 us each, thread time), regions=51134, rejected=0; clipper 1.990 s, mean region 9 / clip 88 vertices
+n=14 ub=18 ub_gap=18 util=0.7577 n0=14 variant=1 time=6.803 n1=14 p2_evals_per_s=217301 t_first_gain=-1.000 p2_iters=651 p2_time=4.719 p2_stalled=0 next0=6412.8 stall10=-1.000 stall10_n=14 stall15=-1.000 stall15_n=14 stall20=-1.000 stall20_n=14
+
+set_000819.json shape
+nest: phase1 1.546 s, variants ran=16 cut=0, n per variant: 13 14 13 13 13 14 13 14 13 14 14 14 13 13 13 13; kinds=76 nfp=771 (1.128 ms each, 39.3 vertices), placements=8880 (340.0 us each, thread time), regions=43576, rejected=0; clipper 1.831 s, mean region 9 / clip 90 vertices
+n=14 ub=18 ub_gap=18 util=0.7577 n0=14 variant=1 time=6.804 n1=14 p2_evals_per_s=197763 t_first_gain=-1.000 p2_iters=770 p2_time=5.161 p2_stalled=0 next0=6370.5 stall10=-1.000 stall10_n=14 stall15=-1.000 stall15_n=14 stall20=-1.000 stall20_n=14
+
+set_000107.json shape
+nest: phase1 1.244 s, variants ran=16 cut=0, n per variant: 27 27 27 27 27 27 27 27 27 27 27 27 27 27 27 27; kinds=48 nfp=229 (1.331 ms each, 45.6 vertices), placements=13500 (174.4 us each, thread time), regions=51895, rejected=0; clipper 1.598 s, mean region 15 / clip 71 vertices
+n=30 ub=38 ub_gap=37 util=0.7835 n0=27 variant=3 time=6.817 n1=30 p2_evals_per_s=187439 t_first_gain=1.386 p2_iters=1289 p2_time=5.491 p2_stalled=0 next0=6014.8 stall10=-1.000 stall10_n=30 stall15=-1.000 stall15_n=30 stall20=-1.000 stall20_n=30
+
+set_000107.json base
+nest: phase1 1.756 s, variants ran=16 cut=0, n per variant: 27 27 27 27 27 26 26 27 27 27 27 27 27 26 26 27; kinds=48 nfp=468 (1.703 ms each, 45.0 vertices), placements=12960 (260.2 us each, thread time), regions=54645, rejected=0; clipper 1.997 s, mean region 16 / clip 70 vertices
+n=29 ub=38 ub_gap=37 util=0.7574 n0=27 variant=3 time=6.802 n1=29 p2_evals_per_s=199578 t_first_gain=2.607 p2_iters=1558 p2_time=4.956 p2_stalled=0 next0=6012.7 stall10=-1.000 stall10_n=29 stall15=-1.000 stall15_n=29 stall20=-1.000 stall20_n=29
+
+set_000382.json base
+nest: phase1 4.054 s, variants ran=16 cut=0, n per variant: 35 35 33 34 35 33 33 35 35 35 34 34 35 33 33 35; kinds=76 nfp=1514 (0.917 ms each, 35.6 vertices), placements=25452 (303.6 us each, thread time), regions=113354, rejected=0; clipper 5.615 s, mean region 14 / clip 111 vertices
+n=35 ub=44 ub_gap=43 util=0.7947 n0=35 variant=0 time=6.817 n1=35 p2_evals_per_s=237584 t_first_gain=-1.000 p2_iters=151 p2_time=2.624 p2_stalled=0 next0=6080.1 stall10=-1.000 stall10_n=35 stall15=-1.000 stall15_n=35 stall20=-1.000 stall20_n=35
+
+set_000382.json shape
+nest: phase1 4.521 s, variants ran=16 cut=0, n per variant: 35 35 33 34 35 35 35 35 35 35 35 35 33 33 35 33; kinds=76 nfp=891 (1.074 ms each, 35.0 vertices), placements=26856 (332.9 us each, thread time), regions=114818, rejected=0; clipper 7.050 s, mean region 14 / clip 112 vertices
+n=35 ub=44 ub_gap=43 util=0.7947 n0=35 variant=5 time=6.804 n1=35 p2_evals_per_s=238231 t_first_gain=-1.000 p2_iters=157 p2_time=2.147 p2_stalled=0 next0=6062.7 stall10=-1.000 stall10_n=35 stall15=-1.000 stall15_n=35 stall20=-1.000 stall20_n=35
+
+set_000422.json shape
+nest: phase1 4.747 s, variants ran=16 cut=0, n per variant: 13 12 12 12 12 13 12 13 13 12 12 12 12 12 12 12; kinds=96 nfp=2236 (1.270 ms each, 42.6 vertices), placements=16872 (553.9 us each, thread time), regions=91712, rejected=0; clipper 5.744 s, mean region 11 / clip 146 vertices
+n=13 ub=16 ub_gap=15 util=0.8122 n0=13 variant=0 time=6.812 n1=13 p2_evals_per_s=121773 t_first_gain=-1.000 p2_iters=63 p2_time=1.892 p2_stalled=0 next0=6394.6 stall10=-1.000 stall10_n=13 stall15=-1.000 stall15_n=13 stall20=-1.000 stall20_n=13
+
+set_000422.json base
+nest: phase1 6.556 s, variants ran=16 cut=0, n per variant: 13 12 12 12 12 12 12 13 13 12 12 12 12 12 12 13; kinds=96 nfp=3132 (1.482 ms each, 41.2 vertices), placements=16872 (750.2 us each, thread time), regions=97221, rejected=0; clipper 6.723 s, mean region 10 / clip 147 vertices
+n=13 ub=16 ub_gap=15 util=0.8122 n0=13 variant=0 time=6.804 n1=13 p2_evals_per_s=47471 t_first_gain=-1.000 p2_iters=1 p2_time=0.061 p2_stalled=0 next0=6394.6 stall10=-1.000 stall10_n=13 stall15=-1.000 stall15_n=13 stall20=-1.000 stall20_n=13
+
+set_000268.json base
+nest: phase1 3.301 s, variants ran=16 cut=0, n per variant: 14 14 13 13 13 14 14 15 14 14 13 13 13 14 14 15; kinds=72 nfp=1458 (1.405 ms each, 38.5 vertices), placements=14196 (457.9 us each, thread time), regions=68293, rejected=0; clipper 3.235 s, mean region 11 / clip 97 vertices
+n=15 ub=19 ub_gap=19 util=0.7775 n0=15 variant=15 time=6.803 n1=15 p2_evals_per_s=148555 t_first_gain=-1.000 p2_iters=324 p2_time=3.374 p2_stalled=0 next0=6340.6 stall10=-1.000 stall10_n=15 stall15=-1.000 stall15_n=15 stall20=-1.000 stall20_n=15
+
+set_000268.json shape
+nest: phase1 2.400 s, variants ran=16 cut=0, n per variant: 14 14 13 13 13 14 14 15 14 14 14 14 13 13 13 13; kinds=72 nfp=1099 (1.136 ms each, 39.8 vertices), placements=14482 (323.6 us each, thread time), regions=64603, rejected=0; clipper 2.776 s, mean region 12 / clip 97 vertices
+n=15 ub=19 ub_gap=19 util=0.7775 n0=15 variant=7 time=6.805 n1=15 p2_evals_per_s=147826 t_first_gain=-1.000 p2_iters=389 p2_time=4.277 p2_stalled=0 next0=6340.6 stall10=-1.000 stall10_n=15 stall15=-1.000 stall15_n=15 stall20=-1.000 stall20_n=15
+
+set_000781.json shape
+nest: phase1 3.268 s, variants ran=16 cut=0, n per variant: 24 24 23 24 23 24 26 24 25 24 24 24 23 23 23 23; kinds=104 nfp=1563 (0.415 ms each, 22.6 vertices), placements=25785 (250.3 us each, thread time), regions=96599, rejected=0; clipper 4.862 s, mean region 13 / clip 103 vertices
+n=26 ub=30 ub_gap=30 util=0.8512 n0=26 variant=6 time=6.807 n1=26 p2_evals_per_s=199727 t_first_gain=-1.000 p2_iters=197 p2_time=3.394 p2_stalled=0 next0=6388.9 stall10=-1.000 stall10_n=26 stall15=-1.000 stall15_n=26 stall20=-1.000 stall20_n=26
+
+set_000781.json base
+nest: phase1 3.065 s, variants ran=16 cut=0, n per variant: 24 24 23 24 23 23 22 24 25 24 23 23 23 23 21 24; kinds=104 nfp=2710 (0.354 ms each, 22.6 vertices), placements=25191 (233.6 us each, thread time), regions=95863, rejected=0; clipper 4.165 s, mean region 13 / clip 103 vertices
+n=26 ub=30 ub_gap=30 util=0.8512 n0=25 variant=8 time=6.805 n1=26 p2_evals_per_s=178792 t_first_gain=3.354 p2_iters=343 p2_time=3.605 p2_stalled=0 next0=6035.3 stall10=-1.000 stall10_n=26 stall15=-1.000 stall15_n=26 stall20=-1.000 stall20_n=26
+
+set_000284.json base
+nest: phase1 2.382 s, variants ran=16 cut=0, n per variant: 21 20 20 21 20 19 19 21 21 21 20 21 20 19 19 21; kinds=60 nfp=951 (1.318 ms each, 38.8 vertices), placements=15328 (306.0 us each, thread time), regions=60841, rejected=0; clipper 2.834 s, mean region 14 / clip 97 vertices
+n=21 ub=28 ub_gap=28 util=0.7280 n0=21 variant=15 time=6.802 n1=21 p2_evals_per_s=176949 t_first_gain=-1.000 p2_iters=953 p2_time=4.295 p2_stalled=0 next0=6046.2 stall10=-1.000 stall10_n=21 stall15=-1.000 stall15_n=21 stall20=-1.000 stall20_n=21
+
+set_000284.json shape
+nest: phase1 1.783 s, variants ran=16 cut=0, n per variant: 21 20 20 21 20 21 21 21 21 21 21 21 20 20 20 20; kinds=60 nfp=595 (1.046 ms each, 39.3 vertices), placements=15776 (218.7 us each, thread time), regions=61305, rejected=0; clipper 2.419 s, mean region 14 / clip 97 vertices
+n=22 ub=28 ub_gap=28 util=0.7627 n0=21 variant=11 time=6.803 n1=22 p2_evals_per_s=173803 t_first_gain=2.047 p2_iters=656 p2_time=4.908 p2_stalled=0 next0=6001.5 stall10=-1.000 stall10_n=22 stall15=-1.000 stall15_n=22 stall20=-1.000 stall20_n=22
+
+set_000721.json shape
+nest: phase1 1.105 s, variants ran=16 cut=0, n per variant: 23 23 22 22 22 23 23 23 23 23 23 23 22 22 22 22; kinds=52 nfp=280 (0.997 ms each, 41.3 vertices), placements=9594 (225.5 us each, thread time), regions=39942, rejected=0; clipper 1.496 s, mean region 16 / clip 97 vertices
+n=23 ub=30 ub_gap=29 util=0.7630 n0=23 variant=0 time=6.803 n1=23 p2_evals_per_s=226905 t_first_gain=-1.000 p2_iters=946 p2_time=5.628 p2_stalled=0 next0=6244.5 stall10=-1.000 stall10_n=23 stall15=-1.000 stall15_n=23 stall20=-1.000 stall20_n=23
+
+set_000721.json base
+nest: phase1 1.359 s, variants ran=16 cut=0, n per variant: 23 23 22 22 22 21 21 23 23 23 22 22 22 21 21 22; kinds=52 nfp=606 (1.011 ms each, 42.2 vertices), placements=10582 (249.8 us each, thread time), regions=45951, rejected=0; clipper 1.619 s, mean region 16 / clip 93 vertices
+n=23 ub=30 ub_gap=29 util=0.7630 n0=23 variant=0 time=6.802 n1=23 p2_evals_per_s=226621 t_first_gain=-1.000 p2_iters=936 p2_time=5.379 p2_stalled=0 next0=6244.5 stall10=-1.000 stall10_n=23 stall15=-1.000 stall15_n=23 stall20=-1.000 stall20_n=23

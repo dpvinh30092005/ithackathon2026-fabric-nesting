@@ -57,6 +57,6 @@ struct PortfolioResult {
 // then shorter usedLength, then lower variant index (deterministic for a given seed whenever
 // every variant finishes before the deadline).
 PortfolioResult runPortfolio(const io::Problem&, NfpCache&, int threads, uint64_t seed, Deadline,
-                             int numVariants = kNumVariants);
+                             int numVariants = kNumVariants, bool shapeOrder = false);
 
 }  // namespace place

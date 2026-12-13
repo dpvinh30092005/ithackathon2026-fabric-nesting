@@ -173,7 +173,31 @@ Nfp computeNfp(const Path64& A, const Path64& B) {
     return finishNfp(level[0]);
 }
 
-NfpCache::NfpCache(const Kinds& kinds) : kinds_(kinds), n_(kinds.count()) {
+static Point64 quarter(Point64 p, int k) {
+    switch (k) {
+        case 1: return Point64(-p.y, p.x);
+        case 2: return Point64(-p.x, -p.y);
+        case 3: return Point64(p.y, -p.x);
+        default: return p;
+    }
+}
+
+NfpCache::NfpCache(const Kinds& kinds, bool orbit) : kinds_(kinds), n_(kinds.count()) {
+    if (orbit) {
+        turns_.resize(n_);
+        for (int i = 0; i < n_; ++i) {
+            const auto& a = kinds[i];
+            turns_[i] = {i, -1, -1, -1};
+            for (int k = 1; k < 4; ++k) {
+                const int j = kinds.find(a.type, std::fmod(a.theta + k * (M_PI / 2), 2 * M_PI));
+                if (j < 0) continue;
+                const auto& b = kinds[j].nfp;
+                if (std::equal(a.nfp.begin(), a.nfp.end(), b.begin(), b.end(),
+                               [k](Point64 p, Point64 q) { return quarter(p, k) == q; }))
+                    turns_[i][k] = j;
+            }
+        }
+    }
     rows_.reset(new std::atomic<Row*>[static_cast<size_t>(n_)]);
     for (int i = 0; i < n_; ++i) rows_[i].store(nullptr);
 }
@@ -211,6 +235,27 @@ const Nfp& NfpCache::nfp(int a, int b) {
         const auto t0 = std::chrono::steady_clock::now();
         Nfp* fresh = nullptr;
         try {
+            // R(A - B) = RA - RB. Strictly decreasing pair keys prevent wait cycles
+            // even when two workers request different orientations simultaneously.
+            int turn = 0, x = a, y = b;
+            if (!turns_.empty()) {
+                for (int k = 1; k < 4; ++k) {
+                    const int u = turns_[a][k], w = turns_[b][k];
+                    if (u >= 0 && w >= 0 && (u < x || (u == x && w < y))) {
+                        turn = k; x = u; y = w;
+                    }
+                }
+            }
+            if (turn) {
+                Nfp copy = nfp(x, y);
+                for (auto& path : copy.loops)
+                    for (auto& p : path) p = quarter(p, 4 - turn);
+                copy.box = boxOf(copy.loops);
+                fresh = new Nfp(std::move(copy));
+                reused_.fetch_add(1);
+                slot.store(fresh, std::memory_order_release);
+                return *fresh;
+            }
             fresh = new Nfp(computeNfp(kinds_[a].nfp, kinds_[b].nfp));
         } catch (...) {
             slot.store(nullptr, std::memory_order_release);   // let another caller retry

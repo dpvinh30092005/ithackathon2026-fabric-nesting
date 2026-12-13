@@ -6,6 +6,7 @@
 // reference point on or outside an NFP keeps the colShapes >= ~2 um apart (ALGO §2 item 3).
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -89,7 +90,8 @@ Path64 toPath64(const geom::Ring&);
 // on first use by one thread; concurrent callers of the same entry wait for it.
 class NfpCache {
 public:
-    explicit NfpCache(const Kinds&);
+    explicit NfpCache(const Kinds&, bool orbit = false);
+    long reused() const { return reused_.load(); }
     ~NfpCache();
     NfpCache(const NfpCache&) = delete;
     NfpCache& operator=(const NfpCache&) = delete;
@@ -109,6 +111,9 @@ private:
     const Kinds& kinds_;
     int n_;
     std::unique_ptr<std::atomic<Row*>[]> rows_;
+    // For each kind, the exact grid-equivalent id at each quarter turn, or -1.
+    std::vector<std::array<int, 4>> turns_;
+    std::atomic<long> reused_{0};
     std::atomic<long> computed_{0};
     std::atomic<long long> computeNs_{0};
     std::atomic<long long> vertices_{0};
