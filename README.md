@@ -30,7 +30,7 @@ Output: `build/nest.exe`, `build/nest_tests.exe`. With MinGW, keep `libwinpthrea
 build/nest.exe <input.json> <output.json> [--time S] [--seed K] [--threads T]
 ```
 
-- `--time` (default 60 s): wall-clock budget; the output file always holds the last validated layout.
+- `--time` (default 100 s): wall-clock budget; the output file always holds the last validated layout.
 - `--threads` (default: hardware threads, max 16); `--threads 1 --iters N --seed K` gives byte-identical output.
 - `--phase1-only`: constructive placement only (a few seconds).
 - `build/nest.exe --validate <input.json> <layout.json>`: run the internal validator.
@@ -48,11 +48,35 @@ python tools/viz.py <input.json> <output.json> -o out.svg  # draw a layout
 
 The training data goes in `data/raw/train/` (not in the repo).
 
+## Test bench UI
+
+```sh
+python tools/ui/server.py --open      # http://127.0.0.1:8765
+```
+
+Each team member runs it on their own machine (the solver uses most CPU cores, so runs on one
+shared machine slow each other down and distort the timings):
+
+1. Clone the repo and put the training files in `data/raw/train/`.
+2. Build the solver (see Build above) and `pip install -r tools/requirements.txt`.
+3. `python tools/ui/server.py --open`.
+
+The server listens on 127.0.0.1 only. `--host 0.0.0.0` also lets other machines on the same network
+in (it prints their URLs); it has no login, so anyone who reaches it can upload files and run the
+solver on your machine. Use it on a trusted home or team network only, never on public Wi-Fi.
+
+Drop input files (or a whole folder), pick the time per file and how many run in parallel, then
+watch the pipeline, each solver process (Phase 1 / Phase 2, n0 → n) and the event log live. Every
+output is checked with `tools/checker.py`; open a row to see the layout next to its input and output
+JSON. Runs are stored in `runs/ui/`. Spec: `docs/UI.md`; design tokens: `design/DESIGN.md`.
+
 ## Documentation
 
 - [docs/SPEC.md](docs/SPEC.md) — problem and architecture (Vietnamese)
 - [docs/ALGO.md](docs/ALGO.md) — algorithm: safe offset for the gap, NFP bottom-left-fill portfolio, strip-shrink + guided local search
 - [docs/results.md](docs/results.md) — benchmark on 1000 files
+- [docs/REFERENCES.md](docs/REFERENCES.md) — papers and software the solver builds on, with DOI links
+- [docs/UI.md](docs/UI.md) — test bench UI: runner, API, page design
 - [filemap.md](filemap.md) — file index
 
 ## Third-party code and AI use
