@@ -1,0 +1,9 @@
+Nesting -> C:\Github\ithackathon2026-fabric-nesting\experiments\csharp\src\bin\Release\net8.0\Nesting.dll
+  Nesting.Tests -> C:\Github\ithackathon2026-fabric-nesting\experiments\csharp\tests\bin\Release\net8.0\Nesting.Tests.dll
+Test run for C:\Github\ithackathon2026-fabric-nesting\experiments\csharp\tests\bin\Release\net8.0\Nesting.Tests.dll (.NETCoreApp,Version=v8.0)
+VSTest version 17.11.2 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:    66, Skipped:     0, Total:    66, Duration: 642 ms - Nesting.Tests.dll (net8.0)

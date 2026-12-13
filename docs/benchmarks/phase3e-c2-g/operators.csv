@@ -1,0 +1,55 @@
+cohort,mode,destroy,repair,removal,attempts,completed,published,WA_gain,worker_s
+contrast,Off,random,BLF,0.05,20,0,0,0.0,27.508
+contrast,Off,frontier,BLF,0.05,19,0,0,0.0,23.679000000000002
+contrast,Off,cluster,BLF,0.05,17,0,0,0.0,16.38
+contrast,Off,random,best fit,0.05,17,0,0,0.0,22.193
+contrast,Off,frontier,best fit,0.05,17,0,0,0.0,20.783
+contrast,Off,cluster,best fit,0.05,17,1,1,265822.645512,15.212
+contrast,Off,random,BLF,0.1,16,0,0,0.0,21.058999999999997
+contrast,Off,frontier,BLF,0.1,20,0,0,0.0,29.566000000000003
+contrast,Off,cluster,BLF,0.1,19,0,0,0.0,18.041999999999998
+contrast,Off,random,best fit,0.1,19,0,0,0.0,28.006
+contrast,Off,frontier,best fit,0.1,18,0,0,0.0,26.02
+contrast,Off,cluster,best fit,0.1,17,0,0,0.0,17.674
+contrast,Off,random,BLF,0.2,17,0,0,0.0,19.854
+contrast,Off,frontier,BLF,0.2,17,0,0,0.0,22.654
+contrast,Off,cluster,BLF,0.2,17,0,0,0.0,15.065999999999999
+contrast,Off,random,best fit,0.2,17,0,0,0.0,21.051000000000002
+contrast,Off,frontier,best fit,0.2,17,0,0,0.0,23.162000000000003
+contrast,Off,cluster,best fit,0.2,17,1,1,504094.04172,19.173000000000002
+contrast,Uniform,random,BLF,0.05,22,0,0,0.0,27.015
+contrast,Uniform,frontier,BLF,0.05,21,0,0,0.0,24.515
+contrast,Uniform,cluster,BLF,0.05,21,0,0,0.0,17.643
+contrast,Uniform,random,best fit,0.05,21,0,0,0.0,28.045
+contrast,Uniform,frontier,best fit,0.05,21,0,0,0.0,23.52
+contrast,Uniform,cluster,best fit,0.05,20,0,0,0.0,14.338999999999999
+contrast,Uniform,random,BLF,0.1,19,0,0,0.0,21.715
+contrast,Uniform,frontier,BLF,0.1,23,0,0,0.0,27.402
+contrast,Uniform,cluster,BLF,0.1,23,0,0,0.0,19.084999999999997
+contrast,Uniform,random,best fit,0.1,23,0,0,0.0,29.698
+contrast,Uniform,frontier,best fit,0.1,21,0,0,0.0,25.875
+contrast,Uniform,cluster,best fit,0.1,21,0,0,0.0,10.832
+contrast,Uniform,random,BLF,0.2,21,0,0,0.0,25.027
+contrast,Uniform,frontier,BLF,0.2,21,0,0,0.0,25.904
+contrast,Uniform,cluster,BLF,0.2,20,0,0,0.0,16.187
+contrast,Uniform,random,best fit,0.2,19,0,0,0.0,23.08
+contrast,Uniform,frontier,best fit,0.2,19,0,0,0.0,23.322
+contrast,Uniform,cluster,best fit,0.2,18,0,0,0.0,11.513
+contrast,Ranked,random,BLF,0.05,20,0,0,0.0,28.444000000000003
+contrast,Ranked,frontier,BLF,0.05,20,0,0,0.0,26.080000000000002
+contrast,Ranked,cluster,BLF,0.05,20,0,0,0.0,17.282
+contrast,Ranked,random,best fit,0.05,19,0,0,0.0,24.755000000000003
+contrast,Ranked,frontier,best fit,0.05,18,0,0,0.0,22.672
+contrast,Ranked,cluster,best fit,0.05,18,0,0,0.0,10.594
+contrast,Ranked,random,BLF,0.1,18,0,0,0.0,21.45
+contrast,Ranked,frontier,BLF,0.1,22,0,0,0.0,32.782
+contrast,Ranked,cluster,BLF,0.1,22,0,0,0.0,19.461
+contrast,Ranked,random,best fit,0.1,21,0,0,0.0,28.947000000000003
+contrast,Ranked,frontier,best fit,0.1,21,0,0,0.0,29.985999999999997
+contrast,Ranked,cluster,best fit,0.1,19,0,0,0.0,11.306000000000001
+contrast,Ranked,random,BLF,0.2,19,0,0,0.0,23.485
+contrast,Ranked,frontier,BLF,0.2,19,0,0,0.0,24.268
+contrast,Ranked,cluster,BLF,0.2,18,0,0,0.0,15.344
+contrast,Ranked,random,best fit,0.2,18,0,0,0.0,21.619
+contrast,Ranked,frontier,best fit,0.2,17,0,0,0.0,20.955
+contrast,Ranked,cluster,best fit,0.2,16,0,0,0.0,8.705

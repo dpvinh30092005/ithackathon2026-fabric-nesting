@@ -7,5 +7,6 @@
 | 2026-12-10 | Codex | C# experiment, phases 1A and 1B | Authorized geometry foundation, independent validator, serialized checkpoints and tests against the pinned C++ outputs. |
 | 2026-12-11 | Codex | C# constructive solver | Safe packing, NFP and BLF portfolio, construction tests and paired benchmark. |
 | 2026-12-13 | Codex | C# Phase 3 experiment | Mutable repair state, LNS and ALNS, selective vector contacts, targeted tests and benchmark comparison. |
+| 2026-12-13 | Codex | C# Phase 3E research | Implemented and tested failure-conditioned destroy selection inspired by [GeoNest](https://arxiv.org/html/2609.38863v1). Compared fresh Off, Uniform and Ranked on four pinned inputs. No external solver code imported. |
 | 2026-12-12 | Claude Code (Claude Opus 5.5, subagents) | test bench UI (tools/ui/, docs/UI.md) | design and spec by the team with Claude; server and page written by subagents, reviewed and run on real data |
 | 2026-12-12 | Claude Code (Claude Opus 5.5, subagent) | improvement study (docs/ALGO.md §14, research/imp_*.py, default-off prototype knobs in solver/src/opt, main.cpp, place/portfolio.cpp) | benchmarks and analysis to rank candidate improvements; decisions left to the team |

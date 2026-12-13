@@ -19,12 +19,16 @@ internal sealed class Alns(RepairSpace space, Output output, Deadline end, Stopw
     }
 
     private Worker[] workers = [];
+    private FailureStats[] failures = [];
+    private double? firstGain;
     private double timeBest;
     private int startCount;
     private long cacheRequests, cacheMisses;
     private readonly object gate = new();
+    // Optional single-worker fixture observer, after repair and before acceptance.
+    internal Action<int,int[],RetainedState,RetainedState>? Trace { get; init; }
 
-    private static int[] Destroy(SearchState state, int op, double fraction, Random random)
+    internal static int[] Destroy(SearchState state, int op, double fraction, Random random)
     {
         var occupied = state.Slots.Where(i => state[i].HasValue).ToArray();
         if (occupied.Length == 0) return [];
@@ -50,8 +54,9 @@ internal sealed class Alns(RepairSpace space, Output output, Deadline end, Stopw
         return choice;
     }
 
-    private void Repair(SearchState state, bool bestFit, Worker worker, Random random, bool refine, bool fidelity)
+    private int? Repair(SearchState state, bool bestFit, Worker worker, Random random, bool refine, bool fidelity, FailureStats? stats)
     {
+        int? failedSlot = null;
         var order = Enumerable.Range(0, space.Problem.Types.Length)
             .OrderByDescending(t => space.Problem.Types[t].Area * (0.75 + 0.5 * random.NextDouble()));
         foreach (int type in order)
@@ -67,10 +72,12 @@ internal sealed class Alns(RepairSpace space, Output output, Deadline end, Stopw
                     choice=state.Contact(id,random);
                     if (choice!=null) worker.ContactFits++;
                 }
-                if (choice == null) { worker.FailedTypes++; break; }
+                if (choice == null) { failedSlot ??= id; worker.FailedTypes++; break; }
                 if (!state.Insert(id, choice)) throw new InvalidOperationException("Fresh repair candidate failed insertion.");
+                if (stats != null) stats.Inserts++;
             }
         }
+        return failedSlot;
     }
 
     private void Regret(SearchState state, Worker worker, Random random, bool refine)
@@ -160,8 +167,49 @@ internal sealed class Alns(RepairSpace space, Output output, Deadline end, Stopw
         }
     }
 
-    public void Run(bool restartOnly = false, bool ejection = false, bool adaptive = false, bool fidelity = false, bool mixed = false)
+    internal int[] ChooseDestroy(SearchState state, int arm, int repairKinds, Random random,
+        FailureMode mode, int? slot, int w, int step, FailureStats? stats, out bool replaced)
     {
+        replaced = false;
+        double fraction = (arm / (3*repairKinds)) switch { 0 => 0.05, 1 => 0.10, _ => 0.20 };
+        if (mode != FailureMode.Off && slot is int id && !state[id].HasValue)
+        {
+            stats!.Eligible++;
+            if (arm % 3 == 2 && arm / 3 % repairKinds == 1)
+            {
+                stats.Attempts++;
+                long start = Stopwatch.GetTimestamp();
+                int cap = Math.Max(1, (int)Math.Round(fraction * state.Slots.Count(i => state[i].HasValue)));
+                var actions = FailureDestroy.Generate(state, space, id, cap,
+                    FailureDestroy.Proposals(seed, w, step), end, token, stats);
+                stats.GenerationTicks += Stopwatch.GetTimestamp() - start;
+                start = Stopwatch.GetTimestamp();
+                var victims = FailureDestroy.Select(actions, mode == FailureMode.Uniform
+                    ? FailureDestroy.Selection(seed, w, step) : null);
+                stats.SelectionTicks += Stopwatch.GetTimestamp() - start;
+                end.Check(token);
+                if (victims.Length != 0)
+                {
+                    replaced = true;
+                    stats.Replacements++;
+                    stats.Victims += victims.Length;
+                    stats.RemovedArea += victims.Sum(i => space.Problem.Types[state.TypeOf(i)].Area);
+                    return victims;
+                }
+                stats.Fallbacks++;
+            }
+        }
+        return Destroy(state, arm % 3, fraction, random);
+    }
+
+    public void Run(bool restartOnly = false, bool ejection = false, bool adaptive = false, bool fidelity = false,
+        bool mixed = false, FailureMode failureMode = FailureMode.Off)
+    {
+        if (failureMode != FailureMode.Off && (restartOnly || ejection || adaptive || fidelity || mixed))
+            throw new ArgumentException("Failure selection requires basic LNS.");
+        failures = failureMode == FailureMode.Off ? [] : Enumerable.Range(0,threads).Select(_=>new FailureStats()).ToArray();
+        firstGain = null;
+        timeBest = 0;
         workers = Enumerable.Range(0,threads).Select(_=>new Worker(adaptive?27:18)).ToArray();
         startCount = output.Count;
         cacheRequests = space.Cache.Requests;
@@ -170,20 +218,21 @@ internal sealed class Alns(RepairSpace space, Output output, Deadline end, Stopw
         {
             var worker = workers[w];
             var random = new Random(unchecked(seed + 1009 * w));
-            SearchState? best = null, current = null;
+            var stats = failureMode == FailureMode.Off ? null : failures[w];
+            RetainedState best = default, current = default;
             int count = -1, stale = 0;
             for (int step = 0; !token.IsCancellationRequested && end.Remaining.TotalSeconds > 0.4; step++)
             {
                 var incumbent = output.Best;
                 if (incumbent.Count == space.Problem.UpperBound) break;
-                bool fresh = best == null || incumbent.Count != count;
+                bool fresh = incumbent.Count != count;
                 if (fresh)
                 {
                     count = incumbent.Count;
-                    best = new SearchState(space, incumbent, end, token, worker.Geometry);
+                    best = new(new SearchState(space, incumbent, end, token, worker.Geometry));
                     current = best; stale = 0;
                 }
-                var state = restartOnly ? new SearchState(space, incumbent, end, token, worker.Geometry) : current!.Clone();
+                var state = restartOnly ? new SearchState(space, incumbent, end, token, worker.Geometry) : current.State.Clone();
                 bool learn = adaptive && (!mixed || (threads == 1 ? step % 2 : w % 2) == 1);
                 int baseArm = (step + w * 7) % 18;
                 // In a mixed run record both workers in the same 27-column
@@ -193,24 +242,39 @@ internal sealed class Alns(RepairSpace space, Output output, Deadline end, Stopw
                 int repairKinds = adaptive ? 3 : 2;
                 double reward = 0.25;
                 long started = Stopwatch.GetTimestamp();
+                long repairStart = 0;
                 worker.Attempts[arm]++;
                 try
                 {
+                    bool replaced = false;
+                    int[] victims = [];
                     if (!fresh && ejection && step % 3 != 0) Eject(state,worker,random);
                     else if (!fresh)
                     {
-                        double fraction = (arm / (3*repairKinds)) switch { 0 => 0.05, 1 => 0.10, _ => 0.20 };
-                        foreach (int id in Destroy(state, arm % 3, fraction, random)) state.Remove(id);
+                        victims = ChooseDestroy(state, arm, repairKinds, random, failureMode,
+                            current.EligibleSlot, w, step, stats, out replaced);
+                        foreach (int id in victims) state.Remove(id);
                     }
                     bool refine=learn && stale>=3;
                     int strategy=arm/3 % repairKinds;
+                    int? failed = null;
+                    if (replaced) repairStart = Stopwatch.GetTimestamp();
                     if (strategy==2) Regret(state,worker,random,refine);
-                    else Repair(state,strategy==1,worker,random,refine,fidelity && refine);
+                    else failed = Repair(state,strategy==1,worker,random,refine,fidelity && refine,stats);
+                    if (replaced)
+                    {
+                        stats!.RepairTicks += Stopwatch.GetTimestamp() - repairStart;
+                        repairStart = 0;
+                    }
+                    if (stats != null && failed.HasValue) stats.FailedSlots++;
+                    var child = new RetainedState(state, stats == null ? null : failed, replaced || current.FromReplacement);
+                    Trace?.Invoke(arm,victims,current,child);
                     double deficit = state.MissingArea;
                     worker.SmallestDeficit = Math.Min(worker.SmallestDeficit, deficit);
                     if (deficit == 0)
                     {
                         worker.Completed[arm]++;
+                        if (replaced) stats!.Completed++;
                         lock (gate)
                         {
                             if (count == output.Count && output.TryPublish(state.Placed, token,
@@ -219,24 +283,28 @@ internal sealed class Alns(RepairSpace space, Output output, Deadline end, Stopw
                                 worker.Gains[arm]++;
                                 reward=12;
                                 timeBest = watch.Elapsed.TotalSeconds;
+                                firstGain ??= timeBest;
+                                if (replaced) stats!.Direct++;
+                                else if (current.FromReplacement) stats!.Inherited++;
                             }
                         }
                     }
-                    else if (deficit < best!.MissingArea)
+                    else if (deficit < best.State.MissingArea)
                     {
-                        best = current = state;
+                        best = current = child;
+                        if (replaced) stats!.Partial++;
+                        else if (child.FromReplacement) stats!.InheritedPartial++;
                         reward=5;
                         worker.Improved++; stale = 0;
                     }
                     else
                     {
                         stale++;
-                        if (deficit < current!.MissingArea) reward=2;
-                        if (deficit <= current.MissingArea || random.NextDouble() < 0.06) current = state;
-                        if (stale % 8 == 0) current = best;
+                        if (deficit < current.State.MissingArea) reward=2;
+                        current = current.AfterTrial(child, best, deficit, stale, random);
                         if (learn && stale%16==0)
                         {
-                            current=new SearchState(space,incumbent,end,token,worker.Geometry);
+                            current=new(new SearchState(space,incumbent,end,token,worker.Geometry));
                             worker.Restarts++;
                         }
                     }
@@ -247,6 +315,7 @@ internal sealed class Alns(RepairSpace space, Output output, Deadline end, Stopw
                 catch (InvalidDataException) { current = best; }
                 finally
                 {
+                    if (repairStart != 0) stats!.RepairTicks += Stopwatch.GetTimestamp() - repairStart;
                     worker.Seconds[arm] += Stopwatch.GetElapsedTime(started).TotalSeconds;
                     if (learn) worker.Weights[arm] = 0.8*worker.Weights[arm]+0.2*reward;
                 }
@@ -257,7 +326,10 @@ internal sealed class Alns(RepairSpace space, Output output, Deadline end, Stopw
     public string Metrics(double constructionBest)
     {
         var arms=Enumerable.Range(0,workers[0].Attempts.Length);
-        string contactMetrics = $" contact_probes={workers.Sum(w=>w.ContactProbes)} contact_fits={workers.Sum(w=>w.ContactFits)}";
+        string first = firstGain?.ToString("F6", CultureInfo.InvariantCulture) ?? "none";
+        string profile = $" first_gain_s={first} repair_clip_calls={workers.Sum(w=>w.Geometry.ClipCalls)} repair_candidates={workers.Sum(w=>w.Geometry.Candidates)}";
+        if (failures.Length != 0) profile += FailureStats.Metrics(failures);
+        string contactMetrics = $" contact_probes={workers.Sum(w=>w.ContactProbes)} contact_fits={workers.Sum(w=>w.ContactFits)}" + profile;
         string Sum(Func<Worker,int[]> select) => string.Join(',', arms.Select(i => workers.Sum(w => select(w)[i])));
         string times = string.Join(',', arms.Select(i => workers.Sum(w=>w.Seconds[i]).ToString("F3",CultureInfo.InvariantCulture)));
         string details = FormattableString.Invariant($" restarts={workers.Sum(w=>w.Restarts)} refine_probes={workers.Sum(w=>w.RefineProbes)} refine_fits={workers.Sum(w=>w.RefineFits)} ejections={workers.Sum(w => w.Ejections)} direct_contacts={workers.Sum(w => w.DirectInsertions)} missed_contacts={workers.Sum(w => w.MissedContacts)} min_missing_area={workers.Min(w => w.SmallestDeficit):F3} repair_nfp_requests={space.Cache.Requests-cacheRequests} repair_nfp_misses={space.Cache.Builds-cacheMisses}");

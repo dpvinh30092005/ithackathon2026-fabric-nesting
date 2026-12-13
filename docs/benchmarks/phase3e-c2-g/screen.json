@@ -1,0 +1,24 @@
+{
+  "execution_gate": true,
+  "scores": {
+    "Off": {
+      "sets": 67,
+      "WA": 8779976.515265515,
+      "replacements": 0
+    },
+    "Uniform": {
+      "sets": 65,
+      "WA": 9549893.202498015,
+      "replacements": 59
+    },
+    "Ranked": {
+      "sets": 65,
+      "WA": 9549893.202498015,
+      "replacements": 53
+    }
+  },
+  "uniform_over_off": false,
+  "ranked_over_off": false,
+  "ranked_followup": false,
+  "ranking_superior": false
+}

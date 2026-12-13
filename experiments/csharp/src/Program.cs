@@ -51,7 +51,13 @@ try
         }
         if (!(budget >= 1 && budget <= 110) || !(constructionSeconds > 0 && constructionSeconds <= 12) || threads is < 1 or > 16)
             throw new InvalidDataException("Unsupported time or thread budget.");
-        if (phase is not ("c1" or "repeat" or "lns" or "lns-restart" or "lns-eject" or "adaptive" or "adaptive-mix" or "fidelity") || (safeOnly && phase != "c1"))
+        var failureMode = phase switch
+        {
+            "lns-failure-random" => FailureMode.Uniform,
+            "lns-failure-ranked" => FailureMode.Ranked,
+            _ => FailureMode.Off
+        };
+        if ((failureMode == FailureMode.Off && phase is not ("c1" or "repeat" or "lns" or "lns-restart" or "lns-eject" or "adaptive" or "adaptive-mix" or "fidelity")) || (safeOnly && phase != "c1"))
             throw new InvalidDataException("Unsupported search configuration.");
         deadline = deadline.Within(TimeSpan.FromSeconds(budget));
         if (string.Equals(Path.GetFullPath(inputPath), Path.GetFullPath(outputPath),
@@ -78,7 +84,7 @@ try
             else if (phase != "c1")
             {
                 var repair = new Alns(new RepairSpace(problem, construction), output, improve, watch, threads, seed, cancellation.Token);
-                repair.Run(phase == "lns-restart", phase == "lns-eject", phase is "adaptive" or "adaptive-mix" or "fidelity", phase == "fidelity", phase == "adaptive-mix");
+                repair.Run(phase == "lns-restart", phase == "lns-eject", phase is "adaptive" or "adaptive-mix" or "fidelity", phase == "fidelity", phase == "adaptive-mix", failureMode);
                 metrics += " " + repair.Metrics(construction.TimeBest);
             }
             Console.Error.WriteLine(metrics + $" final_n={output.Count} peak_working_set_bytes={Process.GetCurrentProcess().PeakWorkingSet64}");

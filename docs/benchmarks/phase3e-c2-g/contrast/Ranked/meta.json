@@ -1,0 +1,62 @@
+{
+  "executable": "C:\\Github\\ithackathon2026-fabric-nesting\\experiments\\csharp\\src\\bin\\Release\\net8.0\\Nesting.exe",
+  "assembly_sha256": "6365a11e6aac30b17c404ecd8c571d36809ac22c9884b9a8a296f5320816d050",
+  "checker_sha256": "e5afa2b99c829dafa346cb842332ac4903a30ef11c037b1afb9f79581efb2fc0",
+  "host": "QuangE16",
+  "solver_args": [
+    "--time",
+    "60",
+    "--threads",
+    "2",
+    "--seed",
+    "1",
+    "--phase",
+    "lns-failure-ranked"
+  ],
+  "jobs": 4,
+  "timeout_s": 120,
+  "manifest_sha256": "ad45082ed1e565dfb7f5cbcddefc87c8da218f933e10160a017a680df0b3b724",
+  "manifest_stride": 1,
+  "cpp_build": {
+    "revision": "fd5ae2647698e876e6db535065989b3f5433c83e",
+    "dataset": "74dc598ba24ae50e4b483cc6d452a932927db66c",
+    "cpu": "AMD Ryzen 7 7735HS",
+    "jobs": 4,
+    "threads_per_solver": 2,
+    "solver_seed": 1,
+    "sampling_seed": 20261210,
+    "solver_budget_s": 60,
+    "external_timeout_s": 120,
+    "compiler": "w64devkit 2.12.0 GCC 16.2.0 -O2 -std=c++17; static link",
+    "python": "3.10.11",
+    "numpy": "2.2.6",
+    "shapely": "2.1.2",
+    "pytest": "9.2.0",
+    "manifest_sha256": "ad45082ed1e565dfb7f5cbcddefc87c8da218f933e10160a017a680df0b3b724",
+    "exe_sha256": "e823925d1da5c3d5347eacc3f242db3f97b8c18fdddd305936beac457c1a57be",
+    "demo_index_sha256": "db342bf2d90610ffe57d47591fff0f12cb1dba50479ca769f1dbf14a537bb338",
+    "demo_worker_sha256": "707eb94db130da8a1c61be21bbfdb58a635995837cc1f74e9ec36fbf0e9707a2"
+  },
+  "reused_runs": [],
+  "contrast_runs": [
+    "20261213-112912_phase3-lns",
+    "20261213-113128_phase3-adaptive"
+  ],
+  "screen_arm": "Ranked",
+  "input_sha256": {
+    "set_000787.json": "429aad768e502550af36288e26d63cbe5d7cc107c969e3db3bde0b6a00bdd243",
+    "set_000401.json": "d1aee6a6bbbb4af1e2c4adf86bd0e97fe44986325a208b885baf74fd8cdbc3ca",
+    "set_000071.json": "29ac701c008a31d996a3d420802a253090b63a6b46808cbddf28eb651deb6106",
+    "set_000332.json": "3a110e10df24df305a11e9743e7bce860c0ddb11452b982a3b2f9d06e1c0b205"
+  },
+  "python": "3.10.11",
+  "numpy": "2.2.6",
+  "shapely": "2.1.2",
+  "geos": "3.13.1",
+  "os": "Windows-10-10.0.26300-SP0",
+  "bench_sha256": "dde3ee308fbd35231a92c4801ca447c3162a2561699e6c40f920cdad253fa821",
+  "runner_sha256": "c4897f7046ac33c07b4458b4b18fc0c28d68d6b6ebfed3b5dd244790354bff75",
+  "construction_ceiling_s": 12,
+  "improvement_cutoff_s": 57,
+  "engineering_gate_s": 110
+}

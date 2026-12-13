@@ -1,0 +1,48 @@
+{
+  "files": 4,
+  "valid_pct": 100.0,
+  "mean_n": 16.25,
+  "mean_n_over_ub_gap": 0.7636197499999999,
+  "mean_utilization": 0.7347250000000001,
+  "total_WA": 9549893.202498015,
+  "total_sheet": 36000000.0,
+  "WA_pct": 26.52748111805004,
+  "mean_time_s": 57.422,
+  "max_time_s": 57.465,
+  "timeouts": 0,
+  "p95_process_s": 57.456450000000004,
+  "timed_files": 4,
+  "screen_pass": true,
+  "sets": 65,
+  "peak_working_set_bytes": 94515200,
+  "within_run_set_gain": 0,
+  "within_run_WA_gain": 0.0,
+  "mean_time_best_s": 4.026493,
+  "mean_preprocess_s": 0.17080675,
+  "mean_placement_s": 6.40662775,
+  "mean_publish_s": 1.04448675,
+  "mean_clip_worker_s": 7.583003,
+  "mean_collision_worker_s": 1.93264725,
+  "mean_nfp_worker_s": 1.67080725,
+  "collision_checks": 218636,
+  "nfp_builds": 12748,
+  "nfp_requests": 1111644,
+  "symmetry_reuses": 8314,
+  "rejected": 0,
+  "cache_hit_rate": 0.9885322999089636,
+  "C1_wins_ties_losses": [
+    0,
+    4,
+    0
+  ],
+  "B0_wins_ties_losses": [
+    0,
+    0,
+    4
+  ],
+  "B1_wins_ties_losses": [
+    0,
+    0,
+    4
+  ]
+}

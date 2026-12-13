@@ -1,0 +1,7 @@
+cohort,mode,reference,delta_WA,wins,ties,losses,delta_n
+contrast,Off,Uniform,-769916.687232499,2,2,0,2
+contrast,Off,Ranked,-769916.687232499,2,2,0,2
+contrast,Uniform,Off,769916.687232499,0,2,2,-2
+contrast,Uniform,Ranked,0.0,0,4,0,0
+contrast,Ranked,Off,769916.687232499,0,2,2,-2
+contrast,Ranked,Uniform,0.0,0,4,0,0

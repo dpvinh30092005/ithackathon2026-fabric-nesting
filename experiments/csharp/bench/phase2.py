@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import os
 import platform
 import shutil
@@ -21,6 +22,22 @@ import bench
 import recovery
 
 MANIFEST = "ad45082ed1e565dfb7f5cbcddefc87c8da218f933e10160a017a680df0b3b724"
+SCREEN = {"lns": "Off", "lns-failure-random": "Uniform", "lns-failure-ranked": "Ranked"}
+CASES = [f"set_{n:06d}.json" for n in (787, 401, 71, 332)]
+
+
+def screen_pass(row):
+    elapsed = row.get("time_s")
+    return (isinstance(elapsed, (int, float)) and math.isfinite(elapsed) and 0 < elapsed <= 110
+            and row.get("returncode") == 0 and row.get("timeout") is False
+            and all(row.get(k) is True for k in ("valid", "vector_valid", "repository_valid")))
+
+
+def apply_penalty(row, sheet):
+    if (row["returncode"] not in (None, 0) or row["timeout"]
+            or (row["time_s"] is not None and row["time_s"] >= 120)
+            or not row["vector_valid"] or not row["repository_valid"]):
+        row.update(valid=False, WA=sheet, n=0, utilization=0, n_over_ub_gap=0)
 
 
 def digest(data):
@@ -31,7 +48,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, default=ROOT / "runs/audit-fd5ae264.zip")
     parser.add_argument("--safe-only", action="store_true")
-    parser.add_argument("--phase", choices=["repeat","lns","lns-restart","lns-eject","adaptive","adaptive-mix","fidelity"])
+    parser.add_argument("--phase", choices=["repeat",*SCREEN,"lns-restart","lns-eject","adaptive","adaptive-mix","fidelity"])
+    parser.add_argument("--c2-g", action="store_true", help="Require the fresh four-case C2-G contrast protocol.")
     parser.add_argument("--contrast", nargs=2, type=Path, metavar=("BASE","NEW"),
                         help="Diagnostic using the extreme differences between two prior full paired CSVs, and a tie.")
     parser.add_argument("--diagnostic", action="store_true", help="Four C1 cases stratified by archived WA difference against B0.")
@@ -41,6 +59,9 @@ def main():
     parser.add_argument("--construction-seconds", type=float, default=12)
     parser.add_argument("--stride", type=int, default=1, help="Use every kth manifest row for a diagnostic run.")
     args = parser.parse_args()
+    if args.c2_g and (args.phase not in SCREEN or not args.contrast or args.reuse or args.diagnostic
+                      or args.stride != 1 or args.safe_only or args.time != 60 or args.construction_seconds != 12):
+        parser.error("C2-G requires a fresh matched 60 s contrast with the 12 s constructor")
     exe = ROOT / "experiments/csharp/src/bin/Release/net8.0" / ("Nesting.exe" if os.name == "nt" else "Nesting")
     if args.binary: exe = args.binary.resolve()
     flags = ["--time", str(args.time), "--threads", "2", "--seed", "1"]
@@ -61,7 +82,7 @@ def main():
         label += "-short"
     if args.safe_only:
         flags.append("--safe-only")
-    run = Path(bench.make_run_dir(str(ROOT / "runs"), label))
+    run = Path(bench.make_run_dir(str(ROOT / "runs"), "phase3e-" + SCREEN[args.phase] if args.c2_g else label))
     with zipfile.ZipFile(args.archive) as z, tempfile.TemporaryDirectory() as temp:
         manifest = z.read("manifest.csv")
         if digest(manifest) != MANIFEST:
@@ -95,6 +116,8 @@ def main():
             ranked=sorted(inputs,key=lambda name:new[name]-baseline[name])
             ties=[n for n in ranked if abs(new[n]-baseline[n])<0.01]
             selected=[ranked[0],ties[len(ties)//2],*ranked[-2:]]
+            if args.c2_g and selected != CASES:
+                raise ValueError(f"Unexpected C2-G contrast: {selected}")
             inputs={name:inputs[name] for name in selected}
         for arm in ("B0", "B1"):
             member, = [n for n in z.namelist() if n.endswith("_" + arm + "/results.csv")]
@@ -107,6 +130,14 @@ def main():
         meta["reused_runs"] = [p.name for p in args.reuse]
         if args.contrast:
             meta["contrast_runs"]=[p.parent.name for p in args.contrast]
+        if args.c2_g:
+            import numpy
+            import shapely
+            meta.update(screen_arm=SCREEN[args.phase], input_sha256={n:digest(p.read_bytes()) for n,p in inputs.items()},
+                        python=platform.python_version(), numpy=numpy.__version__, shapely=shapely.__version__,
+                        geos=shapely.geos_version_string, os=platform.platform(),
+                        bench_sha256=digest(Path(bench.__file__).read_bytes()), runner_sha256=digest(Path(__file__).read_bytes()),
+                        construction_ceiling_s=12, improvement_cutoff_s=57, engineering_gate_s=110)
         (run/"meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         binary = run / "binary"
         binary.mkdir()
@@ -128,16 +159,25 @@ def main():
 
         for row in rows:
             name = row["file"]
-            proc = subprocess.run([str(exe), "--validate", str(inputs[name]), str(run/"out"/name)],
-                                  capture_output=True, timeout=110)
-            independent = json.loads(proc.stdout) if proc.stdout else {}
+            try:
+                proc = subprocess.run([str(exe), "--validate", str(inputs[name]), str(run/"out"/name)],
+                                      capture_output=True, timeout=110)
+                independent = json.loads(proc.stdout) if proc.stdout else {}
+                checked = proc.returncode == 0 and independent.get("valid") is True
+            except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError) as error:
+                independent, checked = {}, False
+                row["vector_error"] = str(error)
             row["vector_n"], row["vector_WA"] = independent.get("n"), independent.get("WA")
-            row["vector_valid"] = proc.returncode == 0 and independent.get("n") == row["n"]
+            row["vector_valid"] = checked and independent.get("n") == row["n"]
+            if args.c2_g:
+                row["vector_valid"] &= (isinstance(row["vector_WA"], (int,float))
+                                        and abs(row["vector_WA"] - row["WA"]) < 0.01)
             row["repository_valid"] = row["valid"]
             row["judge_valid"] = None
-            if row["returncode"] not in (None,0) or row["timeout"] or (row["time_s"] or 0) >= 120 or not row["vector_valid"] or not row["repository_valid"]:
-                d = json.loads(inputs[name].read_bytes())
-                row.update(valid=False, WA=d["L"]*d["W"], n=0, utilization=0, n_over_ub_gap=0)
+            d = json.loads(inputs[name].read_bytes())
+            apply_penalty(row, d["L"]*d["W"])
+            if args.c2_g:
+                row["screen_pass"] = screen_pass(row)
             for arm, ref in refs.items():
                 for key in ("n", "WA", "time_s"):
                     row[arm+"_"+key] = ref[name][key]
@@ -152,6 +192,8 @@ def main():
                            total_WA=sum(r["WA"] for r in rows),timeouts=sum(r["timeout"] for r in rows),
                            mean_time_s=None,max_time_s=None,p95_process_s=None)
         summary["timed_files"] = len(measured)
+        if args.c2_g:
+            summary["screen_pass"] = len(rows) == 4 and all(r["screen_pass"] for r in rows)
         summary["sets"] = sum(r["n"] for r in rows)
         if args.phase:
             summary["peak_working_set_bytes"] = max(int(r.get("solver_peak_working_set_bytes",0)) for r in rows)
@@ -169,6 +211,8 @@ def main():
             summary[arm+"_wins_ties_losses"] = [sum(d <= -0.01 for d in delta), sum(abs(d)<0.01 for d in delta), sum(d>=0.01 for d in delta)]
         (run/"summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
         print(run, json.dumps(summary), flush=True)
+        if args.c2_g:
+            return int(not summary["screen_pass"])
         return int(any(not r["valid"] or (r["time_s"] or 0)>110 for r in rows))
 
 

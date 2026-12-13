@@ -1,5 +1,10 @@
 # filemap
 
+- `docs/benchmarks/phase3e-c2-g/` — fresh Off, Uniform and Ranked diagnostic evidence. Raw process rows, layouts, logs and runtime bundles stay under `runs/`.
+- `experiments/csharp/src/{FailureDestroy,Candidate,FailureMode,FailureStats,RetainedState}.cs` — failure-conditioned cluster alternatives in the existing LNS loop. Use `--phase lns-failure-random` or `--phase lns-failure-ranked`. Construction remains the default.
+- `experiments/csharp/tests/FailureDestroyTests.cs` — seeded worker traces, all-pairs blocker checks, rollback, quantity and publication fixtures.
+- `experiments/csharp/bench/phase2.py --c2-g --contrast` and `bench/phase3_report.py --dest` — guarded four-input screen and matched comparisons in a new directory.
+
 - `docs/benchmarks/phase3-csharp/` — LNS, adaptive repair, vector-contact experiments and equal-budget comparisons.
 
 - `docs/benchmarks/phase2-csharp/` — frozen C1 results, run metadata and reproduction commands for the 531-set C# construction baseline.
