@@ -117,7 +117,14 @@ internal sealed class Nfp
             Interlocked.Increment(ref builds);
             return (forward, reverse);
         }));
-        var pair = entry.Value;
+        (Paths64 Forward, Paths64 Reverse) pair;
+        try { pair = entry.Value; }
+        catch (OperationCanceledException)
+        {
+            // A later phase may reuse this cache under a longer deadline.
+            cache.TryRemove(KeyValuePair.Create(key, entry));
+            throw;
+        }
         Interlocked.Increment(ref requests);
         return reversed ? pair.Reverse : pair.Forward;
     }

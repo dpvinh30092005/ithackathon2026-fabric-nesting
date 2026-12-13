@@ -1,19 +1,22 @@
 using System.Globalization;
+using System.Collections.Immutable;
 using System.Text.Json;
 
 namespace Nesting;
 
 internal readonly record struct Placement(int Type, int SetId, Point Anchor, double Angle);
+internal sealed record Incumbent(ImmutableArray<Placement> Poses, int Count, double UsedLength);
 
 internal sealed class Output
 {
-    private sealed record Snapshot(byte[] Bytes, int Count, double UsedLength);
+    private sealed record Snapshot(byte[] Bytes, Incumbent Layout);
     private readonly object gate = new();
     private readonly Problem problem;
     private readonly Deadline deadline;
     private readonly string? path;
-    private Snapshot current = new([], -1, double.PositiveInfinity);
-    public int Count => Volatile.Read(ref current).Count;
+    private Snapshot current = new([], new([], -1, double.PositiveInfinity));
+    public Incumbent Best => Volatile.Read(ref current).Layout;
+    public int Count => Best.Count;
 
     public Output(Problem problem, Deadline deadline, string? path = null)
     {
@@ -61,12 +64,14 @@ internal sealed class Output
     public bool TryPublish(IEnumerable<Placement> candidate, CancellationToken token = default, double usedLength = double.PositiveInfinity)
     {
         deadline.Check(token);
-        var bytes = Serialize(problem, candidate, deadline, token);
-        var snapshot = new Snapshot(bytes, Validator.Check(problem, bytes, deadline, token), usedLength);
+        var poses = candidate.ToImmutableArray();
+        var bytes = Serialize(problem, poses, deadline, token);
+        var layout = new Incumbent(poses, Validator.Check(problem, bytes, deadline, token), usedLength);
+        var snapshot = new Snapshot(bytes, layout);
         lock (gate)
         {
             deadline.Check(token);
-            if (snapshot.Count < current.Count || snapshot.Count == current.Count && !(usedLength < current.UsedLength)) return false;
+            if (layout.Count < current.Layout.Count || layout.Count == current.Layout.Count && !(usedLength < current.Layout.UsedLength)) return false;
             if (path != null) Replace(bytes, token);
             Volatile.Write(ref current, snapshot);
             return true;

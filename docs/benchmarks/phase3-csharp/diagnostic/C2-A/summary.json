@@ -1,0 +1,44 @@
+{
+  "files": 4,
+  "valid_pct": 100.0,
+  "mean_n": 13.25,
+  "mean_n_over_ub_gap": 0.77817675,
+  "mean_utilization": 0.7364662500000001,
+  "total_WA": 9487213.731254505,
+  "mean_time_s": 57.88975,
+  "max_time_s": 57.898,
+  "timeouts": 0,
+  "p95_process_s": 57.8974,
+  "sets": 53,
+  "peak_working_set_bytes": 112803840,
+  "within_run_set_gain": 0,
+  "within_run_WA_gain": 0.0,
+  "mean_time_best_s": 5.079299750000001,
+  "mean_preprocess_s": 0.30011725,
+  "mean_placement_s": 8.321765,
+  "mean_publish_s": 0.9951965,
+  "mean_clip_worker_s": 8.2470995,
+  "mean_collision_worker_s": 1.54011225,
+  "mean_nfp_worker_s": 4.9520095,
+  "collision_checks": 168836,
+  "nfp_builds": 17339,
+  "nfp_requests": 1183424,
+  "symmetry_reuses": 11117,
+  "rejected": 0,
+  "cache_hit_rate": 0.9853484465415607,
+  "C1_wins_ties_losses": [
+    0,
+    4,
+    0
+  ],
+  "B0_wins_ties_losses": [
+    1,
+    1,
+    2
+  ],
+  "B1_wins_ties_losses": [
+    0,
+    1,
+    3
+  ]
+}

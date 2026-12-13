@@ -1,0 +1,172 @@
+cohort,mode,destroy,repair,removal,attempts,completed,published,WA_gain,worker_s
+diagnostic,C2-L,random,BLF,0.05,16,0,0,0.0,25.024
+diagnostic,C2-L,frontier,BLF,0.05,15,0,0,0.0,23.722
+diagnostic,C2-L,cluster,BLF,0.05,15,0,0,0.0,18.747999999999998
+diagnostic,C2-L,random,best fit,0.05,15,0,0,0.0,23.856
+diagnostic,C2-L,frontier,best fit,0.05,14,0,0,0.0,20.813
+diagnostic,C2-L,cluster,best fit,0.05,13,0,0,0.0,12.0
+diagnostic,C2-L,random,BLF,0.1,13,0,0,0.0,18.522
+diagnostic,C2-L,frontier,BLF,0.1,17,0,0,0.0,31.449000000000005
+diagnostic,C2-L,cluster,BLF,0.1,15,0,0,0.0,16.268
+diagnostic,C2-L,random,best fit,0.1,15,0,0,0.0,26.283
+diagnostic,C2-L,frontier,best fit,0.1,15,0,0,0.0,28.733000000000004
+diagnostic,C2-L,cluster,best fit,0.1,14,0,0,0.0,17.394
+diagnostic,C2-L,random,BLF,0.2,14,0,0,0.0,21.351
+diagnostic,C2-L,frontier,BLF,0.2,14,0,0,0.0,24.791
+diagnostic,C2-L,cluster,BLF,0.2,14,0,0,0.0,17.421
+diagnostic,C2-L,random,best fit,0.2,14,0,0,0.0,21.724
+diagnostic,C2-L,frontier,best fit,0.2,13,0,0,0.0,22.605999999999998
+diagnostic,C2-L,cluster,best fit,0.2,12,0,0,0.0,17.453
+diagnostic,C2-A,random,BLF,0.05,4,0,0,0.0,8.543
+diagnostic,C2-A,frontier,BLF,0.05,8,0,0,0.0,11.791
+diagnostic,C2-A,cluster,BLF,0.05,5,0,0,0.0,9.519
+diagnostic,C2-A,random,best fit,0.05,8,0,0,0.0,17.999
+diagnostic,C2-A,frontier,best fit,0.05,5,0,0,0.0,10.173
+diagnostic,C2-A,cluster,best fit,0.05,4,0,0,0.0,13.391
+diagnostic,C2-A,random,regret-2,0.05,7,0,0,0.0,16.057
+diagnostic,C2-A,frontier,regret-2,0.05,6,0,0,0.0,16.232999999999997
+diagnostic,C2-A,cluster,regret-2,0.05,5,0,0,0.0,8.266
+diagnostic,C2-A,random,BLF,0.1,8,0,0,0.0,21.755
+diagnostic,C2-A,frontier,BLF,0.1,13,0,0,0.0,27.378999999999998
+diagnostic,C2-A,cluster,BLF,0.1,3,0,0,0.0,5.066
+diagnostic,C2-A,random,best fit,0.1,6,0,0,0.0,13.886
+diagnostic,C2-A,frontier,best fit,0.1,6,0,0,0.0,10.858
+diagnostic,C2-A,cluster,best fit,0.1,8,0,0,0.0,9.884
+diagnostic,C2-A,random,regret-2,0.1,3,0,0,0.0,6.088
+diagnostic,C2-A,frontier,regret-2,0.1,10,0,0,0.0,13.655000000000001
+diagnostic,C2-A,cluster,regret-2,0.1,3,0,0,0.0,7.145000000000001
+diagnostic,C2-A,random,BLF,0.2,5,0,0,0.0,9.446
+diagnostic,C2-A,frontier,BLF,0.2,14,0,0,0.0,25.128
+diagnostic,C2-A,cluster,BLF,0.2,14,0,0,0.0,25.055
+diagnostic,C2-A,random,best fit,0.2,9,0,0,0.0,20.794
+diagnostic,C2-A,frontier,best fit,0.2,8,0,0,0.0,16.235
+diagnostic,C2-A,cluster,best fit,0.2,6,0,0,0.0,8.332
+diagnostic,C2-A,random,regret-2,0.2,6,0,0,0.0,12.485
+diagnostic,C2-A,frontier,regret-2,0.2,9,0,0,0.0,20.823
+diagnostic,C2-A,cluster,regret-2,0.2,8,0,0,0.0,12.62
+diagnostic,C2-F,random,BLF,0.05,5,0,0,0.0,14.145
+diagnostic,C2-F,frontier,BLF,0.05,13,0,0,0.0,13.791
+diagnostic,C2-F,cluster,BLF,0.05,6,0,0,0.0,9.032
+diagnostic,C2-F,random,best fit,0.05,6,0,0,0.0,19.413
+diagnostic,C2-F,frontier,best fit,0.05,8,0,0,0.0,16.995
+diagnostic,C2-F,cluster,best fit,0.05,7,0,0,0.0,15.771999999999998
+diagnostic,C2-F,random,regret-2,0.05,4,0,0,0.0,8.238
+diagnostic,C2-F,frontier,regret-2,0.05,6,0,0,0.0,14.225
+diagnostic,C2-F,cluster,regret-2,0.05,2,0,0,0.0,2.432
+diagnostic,C2-F,random,BLF,0.1,8,0,0,0.0,18.605
+diagnostic,C2-F,frontier,BLF,0.1,19,0,0,0.0,45.141
+diagnostic,C2-F,cluster,BLF,0.1,0,0,0,0.0,0.0
+diagnostic,C2-F,random,best fit,0.1,8,0,0,0.0,22.3
+diagnostic,C2-F,frontier,best fit,0.1,4,0,0,0.0,7.9879999999999995
+diagnostic,C2-F,cluster,best fit,0.1,5,0,0,0.0,14.410999999999998
+diagnostic,C2-F,random,regret-2,0.1,5,0,0,0.0,7.151999999999999
+diagnostic,C2-F,frontier,regret-2,0.1,10,0,0,0.0,14.679
+diagnostic,C2-F,cluster,regret-2,0.1,2,0,0,0.0,6.765000000000001
+diagnostic,C2-F,random,BLF,0.2,8,0,0,0.0,17.411
+diagnostic,C2-F,frontier,BLF,0.2,6,0,0,0.0,8.636
+diagnostic,C2-F,cluster,BLF,0.2,11,0,0,0.0,24.022000000000002
+diagnostic,C2-F,random,best fit,0.2,6,0,0,0.0,13.743
+diagnostic,C2-F,frontier,best fit,0.2,8,0,0,0.0,17.993000000000002
+diagnostic,C2-F,cluster,best fit,0.2,8,1,1,755968.44682,15.602
+diagnostic,C2-F,random,regret-2,0.2,5,0,0,0.0,7.722
+diagnostic,C2-F,frontier,regret-2,0.2,10,0,0,0.0,23.743000000000002
+diagnostic,C2-F,cluster,regret-2,0.2,4,0,0,0.0,3.707
+contrast,C2-A2,random,BLF,0.05,12,0,0,0.0,25.01
+contrast,C2-A2,frontier,BLF,0.05,16,0,0,0.0,28.815
+contrast,C2-A2,cluster,BLF,0.05,11,0,0,0.0,13.387
+contrast,C2-A2,random,best fit,0.05,13,0,0,0.0,25.291000000000004
+contrast,C2-A2,frontier,best fit,0.05,10,0,0,0.0,15.415
+contrast,C2-A2,cluster,best fit,0.05,11,1,1,265822.645512,14.624
+contrast,C2-A2,random,regret-2,0.05,3,0,0,0.0,7.758000000000001
+contrast,C2-A2,frontier,regret-2,0.05,2,0,0,0.0,1.647
+contrast,C2-A2,cluster,regret-2,0.05,2,0,0,0.0,3.922
+contrast,C2-A2,random,BLF,0.1,10,0,0,0.0,21.295
+contrast,C2-A2,frontier,BLF,0.1,10,0,0,0.0,17.128999999999998
+contrast,C2-A2,cluster,BLF,0.1,10,0,0,0.0,13.173
+contrast,C2-A2,random,best fit,0.1,9,0,0,0.0,19.786
+contrast,C2-A2,frontier,best fit,0.1,10,0,0,0.0,16.152
+contrast,C2-A2,cluster,best fit,0.1,9,0,0,0.0,13.314
+contrast,C2-A2,random,regret-2,0.1,4,0,0,0.0,9.379000000000001
+contrast,C2-A2,frontier,regret-2,0.1,4,0,0,0.0,5.815999999999999
+contrast,C2-A2,cluster,regret-2,0.1,5,0,0,0.0,7.567
+contrast,C2-A2,random,BLF,0.2,12,0,0,0.0,22.796999999999997
+contrast,C2-A2,frontier,BLF,0.2,10,0,0,0.0,19.358
+contrast,C2-A2,cluster,BLF,0.2,16,0,0,0.0,25.317
+contrast,C2-A2,random,best fit,0.2,7,0,0,0.0,12.651000000000002
+contrast,C2-A2,frontier,best fit,0.2,7,0,0,0.0,11.419999999999998
+contrast,C2-A2,cluster,best fit,0.2,6,1,1,436128.66195,7.248
+contrast,C2-A2,random,regret-2,0.2,6,0,0,0.0,10.879
+contrast,C2-A2,frontier,regret-2,0.2,4,0,0,0.0,8.433
+contrast,C2-A2,cluster,regret-2,0.2,2,0,0,0.0,1.794
+full,C2-L,random,BLF,0.05,135,0,0,0.0,201.889
+full,C2-L,frontier,BLF,0.05,131,0,0,0.0,183.68300000000002
+full,C2-L,cluster,BLF,0.05,126,0,0,0.0,129.048
+full,C2-L,random,best fit,0.05,126,0,0,0.0,165.35400000000004
+full,C2-L,frontier,best fit,0.05,121,0,0,0.0,168.816
+full,C2-L,cluster,best fit,0.05,118,1,1,265822.645512,114.584
+full,C2-L,random,BLF,0.1,116,0,0,0.0,144.58100000000002
+full,C2-L,frontier,BLF,0.1,144,0,0,0.0,251.73599999999993
+full,C2-L,cluster,BLF,0.1,139,0,0,0.0,147.017
+full,C2-L,random,best fit,0.1,136,0,0,0.0,186.21899999999997
+full,C2-L,frontier,best fit,0.1,132,1,1,204975.946918,197.263
+full,C2-L,cluster,best fit,0.1,129,0,0,0.0,142.26900000000003
+full,C2-L,random,BLF,0.2,126,0,0,0.0,148.52399999999997
+full,C2-L,frontier,BLF,0.2,125,0,0,0.0,174.43900000000002
+full,C2-L,cluster,BLF,0.2,122,0,0,0.0,122.86399999999998
+full,C2-L,random,best fit,0.2,119,0,0,0.0,148.16400000000002
+full,C2-L,frontier,best fit,0.2,117,0,0,0.0,150.16699999999997
+full,C2-L,cluster,best fit,0.2,106,2,2,1012812.536447,104.749
+full,C2-A,random,BLF,0.05,59,0,0,0.0,88.61999999999998
+full,C2-A,frontier,BLF,0.05,73,0,0,0.0,109.53200000000004
+full,C2-A,cluster,BLF,0.05,68,0,0,0.0,75.04700000000003
+full,C2-A,random,best fit,0.05,58,0,0,0.0,99.20400000000001
+full,C2-A,frontier,best fit,0.05,61,0,0,0.0,69.72999999999998
+full,C2-A,cluster,best fit,0.05,61,0,0,0.0,79.04599999999999
+full,C2-A,random,regret-2,0.05,43,0,0,0.0,76.07000000000002
+full,C2-A,frontier,regret-2,0.05,57,0,0,0.0,90.06099999999999
+full,C2-A,cluster,regret-2,0.05,57,0,0,0.0,69.32499999999997
+full,C2-A,random,BLF,0.1,54,0,0,0.0,99.10199999999999
+full,C2-A,frontier,BLF,0.1,118,0,0,0.0,215.904
+full,C2-A,cluster,BLF,0.1,56,0,0,0.0,73.424
+full,C2-A,random,best fit,0.1,45,0,0,0.0,76.26999999999998
+full,C2-A,frontier,best fit,0.1,82,0,0,0.0,131.32999999999998
+full,C2-A,cluster,best fit,0.1,72,0,0,0.0,74.751
+full,C2-A,random,regret-2,0.1,66,0,0,0.0,107.01500000000001
+full,C2-A,frontier,regret-2,0.1,74,0,0,0.0,98.72399999999996
+full,C2-A,cluster,regret-2,0.1,58,0,0,0.0,65.393
+full,C2-A,random,BLF,0.2,92,0,0,0.0,132.00699999999998
+full,C2-A,frontier,BLF,0.2,92,1,1,204975.946918,136.97299999999998
+full,C2-A,cluster,BLF,0.2,139,0,0,0.0,198.60699999999997
+full,C2-A,random,best fit,0.2,87,0,0,0.0,123.677
+full,C2-A,frontier,best fit,0.2,88,0,0,0.0,117.40399999999997
+full,C2-A,cluster,best fit,0.2,108,2,2,944847.156677,129.17200000000003
+full,C2-A,random,regret-2,0.2,80,0,0,0.0,124.42099999999999
+full,C2-A,frontier,regret-2,0.2,100,0,0,0.0,165.421
+full,C2-A,cluster,regret-2,0.2,78,0,0,0.0,92.10800000000002
+full,C2-F,random,BLF,0.05,60,0,0,0.0,105.07399999999998
+full,C2-F,frontier,BLF,0.05,76,0,0,0.0,117.52600000000004
+full,C2-F,cluster,BLF,0.05,65,0,0,0.0,84.36999999999999
+full,C2-F,random,best fit,0.05,50,0,0,0.0,88.40999999999998
+full,C2-F,frontier,best fit,0.05,60,0,0,0.0,80.28200000000001
+full,C2-F,cluster,best fit,0.05,49,0,0,0.0,68.449
+full,C2-F,random,regret-2,0.05,49,0,0,0.0,89.105
+full,C2-F,frontier,regret-2,0.05,58,0,0,0.0,102.46900000000001
+full,C2-F,cluster,regret-2,0.05,54,0,0,0.0,73.25800000000001
+full,C2-F,random,BLF,0.1,59,0,0,0.0,116.167
+full,C2-F,frontier,BLF,0.1,127,0,0,0.0,252.528
+full,C2-F,cluster,BLF,0.1,40,0,0,0.0,54.38
+full,C2-F,random,best fit,0.1,58,0,0,0.0,105.945
+full,C2-F,frontier,best fit,0.1,56,0,0,0.0,90.413
+full,C2-F,cluster,best fit,0.1,67,0,0,0.0,97.858
+full,C2-F,random,regret-2,0.1,57,0,0,0.0,87.486
+full,C2-F,frontier,regret-2,0.1,66,0,0,0.0,88.14
+full,C2-F,cluster,regret-2,0.1,47,0,0,0.0,58.867000000000004
+full,C2-F,random,BLF,0.2,75,0,0,0.0,125.64999999999999
+full,C2-F,frontier,BLF,0.2,63,0,0,0.0,103.51599999999999
+full,C2-F,cluster,BLF,0.2,119,0,0,0.0,194.97600000000003
+full,C2-F,random,best fit,0.2,76,0,0,0.0,117.918
+full,C2-F,frontier,best fit,0.2,96,0,0,0.0,134.75799999999998
+full,C2-F,cluster,best fit,0.2,83,2,2,1264686.9415469998,113.981
+full,C2-F,random,regret-2,0.2,60,0,0,0.0,86.121
+full,C2-F,frontier,regret-2,0.2,96,0,0,0.0,169.797
+full,C2-F,cluster,regret-2,0.2,73,0,0,0.0,80.536

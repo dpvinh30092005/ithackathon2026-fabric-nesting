@@ -1,5 +1,7 @@
 # filemap
 
+- `docs/benchmarks/phase3-csharp/` — LNS, adaptive repair, vector-contact experiments and equal-budget comparisons.
+
 - `docs/benchmarks/phase2-csharp/` — frozen C1 results, run metadata and reproduction commands for the 531-set C# construction baseline.
 
 - `experiments/csharp/src/` — .NET 8 geometry, checkpoints and constructive solver. Use `input.json output.json [--safe-only] [--threads 2] [--seed 1] [--time 60]`, `--inspect input.json` or `--validate input.json layout.json`. Use `-` for stdout. Construction shares a 12-second cutoff from process entry in the 60-second configuration.

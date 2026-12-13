@@ -1,17 +1,36 @@
 ---
-name: smartpark-coding
-description: Implement or review SmartPark backend and frontend features using the approved five-layer architecture, Account-based authorization, CQRS, SOLID, incremental implementation slices, event-driven integration, concurrency discipline, and responsive UI conventions. Inspect repository instructions, service ownership and feature contracts first.
+name: project-coding
+description: Implement or review software, algorithm and research projects through source-backed approval gates, incremental slices, ownership and SOLID, regression discipline, verified evidence and applicable architecture, security, integration and UI conventions.
 ---
 
-# SmartPark coding skill — approved final
+# General Project Coding Skill — v1.0
 
-Decision snapshot: 2026-11-04 (authorization amendment; other conventions retained). This is the reusable shared coding guide for SmartPark implementation and PR review. For coding tasks, it is the primary implementation convention loaded by `ai/AGENTS.md`; it does not replace authoritative SRS/business rules, approved architecture/service ownership, more specific feature contracts, or nonconflicting scoped `AGENTS.md` instructions. Feature-specific rules remain feature-specific unless this guide explicitly promotes them to a shared convention. Examples are illustrative SmartPark examples, not universal product requirements or compiled repository code.
+This reusable coding and PR-review guide applies to applications, services, libraries, command-line solvers, research/optimization tools and other software projects. It does not replace authoritative requirements (SRS, contest rules, specifications), approved architecture/service ownership, feature contracts or nonconflicting scoped `AGENTS.md` instructions. Feature-specific rules remain feature-specific. Examples are illustrative, not approved product requirements or compiled repository code.
 
-**Shared-guidance amendment (2026-11-12):** Slice-first implementation, SOLID/ownership discipline, explicit escalation of exceptional-case designs, and event-driven execution preferences were added. This is general coding guidance, not retroactive approval to change existing service contracts, schedulers or production infrastructure.
+### Applicability and project profile (read before applying technical conventions)
 
-**Shared-guidance amendment (2026-11-16):** One C# named type per source file, plus extract-when-touched migration of legacy multi-type files, is now an explicit shared code-organization convention. This is a source organization rule, not approval to redesign domain models or change API contracts.
+The approval, scope, evidence, regression, preservation, security, correctness and handoff gates in this skill are mandatory across projects. Technical sections retain detailed checks from a layered .NET/distributed-system setting; apply them when that technology or responsibility is actually present. Do not introduce web APIs, authentication, five separate projects, CQRS, a broker, a database, a scheduler or UI merely to satisfy a skill. For a CLI/algorithm project, map responsibilities to existing input/output, orchestration, pure computation, storage (if any), adapters and validation boundaries. For other languages/frameworks, apply equivalent guarantees and approved conventions; do not mechanically translate framework APIs. Inapplicable checks must be identified with a reason, not silently skipped. Where an existing project convention conflicts with a technical preference here, surface the conflict and obtain a decision before changing the convention. No new architecture, dependencies or infrastructure are authorized by this skill alone.
 
-**Shared-guidance amendment (2026-11-20):** A source-backed implementation/refactoring/cleanup plan must be presented to and **explicitly approved by the requesting user before any code or related project-file changes**. The plan must explain its decision logic, actual evidence, assumptions, possible flaws, alternatives, affected existing call paths, regression-test strategy and residual risks. Approval of a business goal or architecture is not silent approval of an agent's particular implementation plan. This amendment strengthens the architecture approval gate and the existing slice-first and verification rules; it does not override more restrictive project safety rules.
+Establish the following project profile from current approved records and the actual repository before proposing work (record in the task plan/handoff, not as an unsolicited repository edit):
+
+| Profile item | Resolve from current project |
+|---|---|
+| Authority | Requirements/specification, ADRs, feature contracts, approver, scoped agent instructions |
+| Scope and state | Repository, branch, full SHA, worktree, current checkpoint and previously approved slices |
+| Stack and boundaries | Language/runtime/version, actual modules/layers, canonical owners, installed dependencies |
+| Correctness | Business or mathematical invariants, input/output contract, official checker/oracle, tolerance, error/penalty rules |
+| Performance | Baseline, workloads/fixtures, ranking/objective order, time/memory/CPU limits, measurement method |
+| Security and integration | Actor/permission/freshness rules, approved transport, persistence/concurrency, recovery, if applicable |
+| Verification | Test commands, evidence already accepted, target environments, allowed side effects, rollout/submission gates |
+| Delivery | Approved file layout, documentation, Git/issue tracker permissions, manual acceptance owner |
+
+Unknown items remain unverified, not invented defaults. Use the smallest applicable architecture. Do not transfer product-specific values, service names, event schemas, token lifetimes, permissions or deployment assumptions from examples into a new project.
+
+**Shared guidance:** Slice-first implementation, SOLID/ownership discipline, explicit escalation of exceptional-case designs, and event-driven execution preferences are retained. This is not retroactive approval to change existing contracts, schedulers or infrastructure.
+
+**Source organization:** One C# named type per source file, plus extract-when-touched migration of legacy multi-type files, is an explicit convention for C# projects (see Section 2). For other languages, follow the approved equivalent organization; no arbitrary file-splitting requirement. This is not approval to redesign domain models or contracts.
+
+**Mandatory approval:** A source-backed implementation/refactoring/cleanup plan must be presented to and **explicitly approved by the requesting user before any code or related project-file changes**. The plan must explain its decision logic, actual evidence, assumptions, possible flaws, alternatives, affected existing call paths, regression-test strategy and residual risks. Approval of a goal or architecture is not silent approval of an agent's particular implementation plan. This strengthens the architecture approval gate and slice-first verification rules; it does not override more restrictive project safety rules.
 
 ## 1. Authority and efficient context loading
 
@@ -19,7 +38,7 @@ Follow the current user task and explicit approved decisions over conflicting ol
 
 ### Mandatory implementation-plan review and user approval — stop before editing
 
-**Plan first, obtain explicit approval, then implement.** This applies to feature development, bug fixes, refactoring, cleanup, legacy extraction/removal, shared contracts, test/code changes, configuration, schema and integration changes. A broad instruction such as "implement SPARK-273", an approved product requirement, or an approved architectural direction **does not approve a particular code-change plan**. Do not silently implement a plan because it seems obvious, safe, minimal or already follows this skill. If the user previously approved the **exact proposed implementation plan** for the current scope, refer to that approval; do not ask for redundant approval of unchanged details.
+**Plan first, obtain explicit approval, then implement.** This applies to feature development, bug fixes, refactoring, cleanup, legacy extraction/removal, shared contracts, test/code changes, configuration, schema and integration changes. A broad instruction such as "implement feature X", an approved product requirement, or an approved architectural direction **does not approve a particular code-change plan**. Do not silently implement a plan because it seems obvious, safe, minimal or already follows this skill. If the user previously approved the **exact proposed implementation plan** for the current scope, refer to that approval; do not ask for redundant approval of unchanged details.
 
 **Pre-approval mode:** Inspect current source and requirements, trace dependencies, investigate call paths, inspect tests, and prepare the plan. Present the plan for review, explicitly ask for the user's approval, and **stop before changing repository files or executing mutating operations**. Do not create/edit/delete production code, tests, schemas, config, API/event contracts, documentation or other project artifacts under the proposed plan until approval. Do not stage, commit, push, deploy or migrate databases without separately granted authorization. Read-only inspection and analysis may continue. When tests or probes have side effects, disclose them and obtain the necessary authorization before running them.
 
@@ -61,6 +80,8 @@ Read applicable root/nested AGENTS.md and relevant linked skills. Search the act
 | Persistence | Entity/schema/mapping, migration policy | Repository, tracking, UoW, transaction and competing writers |
 | Errors/logging | Approved envelope/code catalogue, observability rules | MVC/auth result producers, exception handlers, logging registration |
 | Integration event | Service ownership, event/audit contract | Scoped publisher, outbox context, topology, relay and consumers |
+| Algorithm/optimization | Problem specification, official checker, baseline, input/output contract, resource limits | Parser, representations, objective, search, validation, serialization, benchmark runner |
+| CLI/library/tooling | Public interface, input/output format, supported platforms, dependency policy | Entry point, options, callers, error/exit behavior, file/process effects, tests |
 
 Inspect the **local Git checkout** before relying on repository state. At minimum record the current branch/HEAD and working-tree provenance (for example `git status --short --branch --untracked-files=all` and `git rev-parse HEAD`). Locate current requirement/architecture paths from the local tree rather than hard-coding stale versions. Do not fetch, switch, reset, clean, stage, commit or push merely to establish context unless the task explicitly authorizes it. Historical review reports establish leads, not current test evidence.
 
@@ -91,7 +112,7 @@ Do not manufacture hypothetical failures to justify feature-local infrastructure
 
 **Protect functioning call paths before adding new ones.** A change must not be considered safe merely because the new feature compiles or passes isolated tests. Before editing, extracting or deleting an existing type, contract, handler, DTO, repository, API, DB mapping, event, worker or frontend helper, trace its original business purpose and **all affected existing callers/producers/consumers**, including uses beyond the current feature or service. Search actual references, DI registrations, routes, broker topology, serialization shapes, persistence mappings, historical readers/writers, UI entry points and scheduled/recovery jobs. Inspect whole relevant call paths; do not infer an unused component from a narrow symbol search alone.
 
-Prefer the **smallest behavior-preserving change**. Reuse stable APIs, Domain transitions, Payment order/quote persistence, MassTransit events and existing workers where their invariants are proven. Do not rewrite working code for style, delete a fallback before proving its replacement, create a duplicate legacy model under a new name, or silently extend an event/HTTP wire contract. Separate **necessary behavior changes** from **mechanical extraction/refactoring**. If an approved feature requires deleting redundant code, enumerate every remaining dependent workflow and existing-data obligation, define a safe transition and a specific condition for removing any temporary compatibility layer.
+Prefer the **smallest behavior-preserving change**. Reuse stable APIs, Domain transitions, canonical algorithms/calculators, authoritative persistence, approved integration events and existing workers where their invariants are proven. Do not rewrite working code for style, delete a fallback before proving its replacement, create a duplicate legacy model under a new name, or silently extend an event/HTTP/CLI/file contract. Separate **necessary behavior changes** from **mechanical extraction/refactoring**. If an approved feature requires deleting redundant code, enumerate every remaining dependent workflow and existing-data obligation, define a safe transition and a specific condition for removing any temporary compatibility layer. Preserve frozen comparison baselines and independent reference implementations explicitly required for research, even when they are not the preferred production path.
 
 Include this matrix **in the plan before approval**, then update it with actual evidence after implementation:
 
@@ -101,31 +122,33 @@ Include this matrix **in the plan before approval**, then update it with actual 
 
 Classify **HIGH** where a regression can affect real money, checkout, entitlements, shared event compatibility, security, irrecoverable data or scarce-capacity correctness. Propose focused checks rather than mechanically retesting unrelated systems. For a shared code change, establish pre-change baseline behavior where feasible, run the affected existing tests after the change, add focused tests for the new behavior and document any untested call paths honestly. When a shared component is modified, a passing feature-only test is **not** a regression pass.
 
-**Payment example (illustrative, not authorization to change contracts):** Before changing `PaymentSucceededV1`, a payment-order handler, callback, invoice or transaction repository, identify its existing parking-session checkout, reservation, notification/audit, reconciliation and any other actual subscribers/callers. Verify event routing, `ReferenceType`, stable identities, wire compatibility, duplicate delivery, historical payloads, payment states and related checkout/invoice results. Prefer reservation-specific consumer/adapter changes over modifying the shared event. **No new payment event contract or changed required event fields without explicit approval.** A reservation fix is not acceptable if it breaks already-working checkout.
+**Payment example (illustrative, not authorization to change contracts):** Before changing `PaymentSucceededV1`, a payment-order handler, callback, invoice or transaction repository, identify existing checkout, order/reservation, notification/audit, reconciliation and all other actual subscribers/callers. Verify event routing, reference type, stable identities, wire compatibility, duplicate delivery, historical payloads, payment states and related checkout/invoice results. Prefer use-case-specific consumer/adapter changes over modifying the shared event. **No new payment event contract or changed required event fields without explicit approval.** A fix is not acceptable if it breaks already-working checkout.
 
 Distinguish (a) unit tests and mocked-owner tests, (b) real PostgreSQL/broker integration, (c) live cross-service/provider verification, and (d) manual Postman/browser scenarios. Report exact test commands and PASS/FAIL/SKIPPED/NOT RUN, plus who owns remaining verification. Respect user-deferred manual testing. Do not assume test doubles, a successful build or earlier session claims prove current production readiness. A discovered regression must be investigated and either corrected within the **approved plan** or surfaced for renewed approval; never use it to justify a silent scope expansion.
 
 ## 2. Layer responsibilities
+
+The following five-layer model is a detailed reference for projects that have approved this architecture. Map to existing equivalent responsibilities in other architectures (including monoliths and CLI/library/solver projects); do not create layers or projects simply to match the table. Preserve inward dependency direction, pure domain/computation, appropriate I/O boundaries and authoritative ownership. In algorithm projects, the CLI/API binds input and output, orchestration owns search/use-case flow, pure geometry/scoring/invariants belong to computation, and adapters own external checker, storage or visualization integration where present.
 
 | Layer | Owns | Must avoid |
 |---|---|---|
 | API | HTTP binding/routes/status, authenticated adapter, uniform error integration, request logging, DI composition | Repository/DbContext calls in controllers; business orchestration |
 | Application | DTOs, commands/queries, IMediator handlers, FluentValidation pipeline, use cases, inward-owned ports | HttpContext, SQL, concrete broker/database dependencies |
 | Domain | State, pure business invariants and meaningful mutations | HTTP/EF/MassTransit dependencies or JSON serialization of snapshots |
-| Persistence | EF Core/PostgreSQL, repositories/UoW, mappings, guards/transactions, outbox storage | Deciding entire use cases or Admin policy in repository services |
+| Persistence | EF Core/PostgreSQL, repositories/UoW, mappings, guards/transactions, outbox storage | Deciding entire use cases or administrative policy in repository services |
 | Infrastructure | External integrations and port adapters, MassTransit/RabbitMQ publishing | Owning business policy or reaching into another service's DB |
 
 API composition-root references to implementation assemblies are allowed for wiring. Dependency inversion concerns behavior ownership as well as interface placement. Keep packages scoped to their role. Infrastructure may wire Persistence through the established composition arrangement, but do not create circular dependencies. Framework-required outbox persistence types/configuration (for example MassTransit EF outbox entities, mappings and DbContext registration) belong in Persistence beside the owning DbContext, not Domain. Domain may represent business facts but must not reference transport-specific outbox entities or broker storage concerns.
 
 Repository/service ports may be defined inward, but **Application performs I/O orchestration**. Domain receives already-resolved facts and evaluates business truth; Domain entities/services must not reach outward to repositories, HTTP services, brokers or DbContext to fetch those facts.
 
-Use IMediator by project choice; do not substitute ISender unless an explicit project decision changes this convention. MediatR is in-process; RabbitMQ is cross-service. Use SignalR only for an actual approved realtime use case. Payment owns authoritative tariffs; serialize financial snapshots outside Domain while preserving the approved contract when such work is in scope.
+In projects that have approved `IMediator`, do not substitute `ISender` without an explicit decision. MediatR is in-process; RabbitMQ is cross-service. Use SignalR only for an actual approved realtime use case. Use the authoritative pricing owner for tariffs where applicable; serialize financial snapshots outside Domain while preserving the approved contract. Other frameworks must retain equivalent ownership and dependency boundaries.
 
 ### SOLID, cohesive ownership and proportional abstraction
 
 Apply **SOLID as a decision discipline, not a class-count target**:
 
-- **Single Responsibility:** An aggregate owns its business lifecycle; handlers orchestrate one use case; broker adapters deliver messages; the authoritative service owns its data. Do not combine financial settlement ownership with reservation entitlement or create a second state machine for another service's records.
+- **Single Responsibility:** An aggregate owns its business lifecycle; handlers orchestrate one use case; broker adapters deliver messages; the authoritative component owns its data. Do not combine settlement ownership with entitlement or create a second state machine for another owner's records. In pure computation, keep scoring, search, validation and output responsibilities distinct.
 - **Open/Closed:** Extend a stable behavior at an established variation point when a real requirement warrants it. Do not pre-build provider registries, plugin frameworks or abstract base classes for hypothetical variants.
 - **Liskov Substitution:** Port implementations and test doubles must honor the same contracts, failure meanings and idempotency guarantees. An unavailable adapter fails closed rather than returning a fabricated success.
 - **Interface Segregation:** Keep inward-owned ports small and consumer-oriented; separate unrelated operations only when callers have genuinely different needs. Avoid both giant god interfaces and an interface per concrete class by default.
@@ -151,10 +174,10 @@ Favor **low coupling, high cohesion and the minimum number of independently coor
 
 | Validation/rule | Example | Owner |
 |---|---|---|
-| Input validation | `sessionId` required, image size valid | FluentValidation/Application |
-| Authorization/policy | Actor may checkout this Site | Application |
-| Business invariant | Completed session cannot checkout again | Domain |
-| Persistence/concurrency guarantee | Two requests cannot complete the same session concurrently | Persistence/DB |
+| Input validation | required resource ID, file size valid | FluentValidation/Application |
+| Authorization/policy | Actor may modify this resource | Application |
+| Business invariant | Completed operation cannot complete again | Domain |
+| Persistence/concurrency guarantee | Two requests cannot complete the same operation concurrently | Persistence/DB |
 
 A useful summary is:
 
@@ -184,6 +207,8 @@ CORS allowed origins and service/frontend base URLs are environment configuratio
 
 ## 3. Inputs, mapping and validation
 
+The DTO/mapping and ASP.NET conventions below apply where those mechanisms exist. For file/CLI/library input, apply equivalent schema/format validation, explicit missing/null semantics, safe parsing and separation of untrusted input from protected state; do not introduce web-specific machinery.
+
 Keep cohesive request/response DTOs and commands in Application. API maps client-controlled input to the use-case request. Separate request and command is an approved/useful pattern where the transport contract and use-case contract have distinct responsibilities; it is not a universal Clean Architecture law. Follow the established AutoMapper convention when the service/base API controller provides IMapper; prefer configured AutoMapper mappings over repetitive explicit request/response mapping and verify mapping configuration in tests. Keep maps narrow. Never map an unrestricted request onto a tracked security-bearing entity or let mapping decide authorization.
 
 ```csharp
@@ -200,7 +225,7 @@ var result = await Mediator.Send(command, cancellationToken);
 
 The own-profile example above illustrates two general rules: do not trust client-selected actor/owner identifiers as authorization authority, and do not use unrestricted `mapper.Map(body, trackedEntity)` writes that can overwrite protected fields. For an own-resource endpoint specifically, `body.UserId`/`body.AccountId` must not select who the caller is acting as. Neither `sealed` nor `init` is an authorization or validation boundary. Missing/null semantics must be explicit for partial updates.
 
-SmartPark API default: ignore unknown JSON properties using normal ASP.NET Core binding behavior. Do not enable strict unmapped-member rejection (for example JsonUnmappedMemberHandling.Disallow) unless an approved endpoint contract explicitly requires it. Ignoring unknown fields must not lead to mass assignment or assertions that unsupported writes succeeded.
+For projects using the normal ASP.NET Core permissive JSON binding contract, ignore unknown JSON properties. Do not enable strict unmapped-member rejection (for example JsonUnmappedMemberHandling.Disallow) unless an approved endpoint contract explicitly requires it. Other input contracts (including contest JSON formats) may require different behavior; follow the authoritative schema. Ignoring unknown fields must not lead to mass assignment or assertions that unsupported writes succeeded.
 
 JSON parsing/model-state errors occur before MediatR; handle them at API. Application validators enforce command rules; Domain maintains invariants. Use ValidateAsync with cancellation; serialize validator execution when shared scoped dependencies are not thread-safe. Keep writes out of input validators. Test actual DI dispatch, not only direct handler calls.
 
@@ -226,13 +251,13 @@ Use an explicit binding attribute when omitting it would change the HTTP contrac
 
 ## 4. Trusted actor and per-operation authorization freshness
 
-Approved 2026-11-04: read the [authorization ADR](../02-architecture/architecture-decisions/authorization-freshness-and-current-access.md) and [operation matrix](../01-requirements/srs/authorization-operation-classification.md). The matrix owns classification; [permissions](../01-requirements/srs/permissions.md) owns grants. This replaces the old universal exact-session/current-store rule, not UserService's own authoritative security checks or local resource authorization.
+Apply this section only to projects with authentication/authorization requirements. Read the actual authorization ADR, operation classification matrix (if used), permission grants and revocation rules. Resolve identity, account/session/tenant/resource scope, token freshness and exception policies from those sources. Do not assume Account-based authorization or a TOKEN/REQUEST classification exists in every project. The detailed TOKEN/REQUEST and Saga profile below is retained for projects that explicitly adopt it; absent approval, use the existing security model and surface gaps rather than introducing a new distributed authorization architecture. For an offline solver with no actors, record this section as inapplicable; still enforce input trust boundaries and execution restrictions.
 
 ### Authentication and actor context
 
-Protected user APIs validate JWTs through ASP.NET Core authentication (signature/key, issuer, audience, allowed algorithm, lifetime/clock skew and required claims) and enforce `[Authorize]` or equivalent policy. Access-token lifetime is 15 minutes. Controllers/handlers/Domain do not manually decode or revalidate JWTs. Public and machine/provider endpoints declare their distinct trust policy.
+Where JWT-based ASP.NET Core authentication is approved, protected user APIs validate JWTs through framework authentication (signature/key, issuer, audience, allowed algorithm, lifetime/clock skew and required claims) and enforce `[Authorize]` or equivalent policy. Resolve access-token lifetime from the current security contract; do not assume a fixed lifetime. Controllers/handlers/Domain do not manually decode or revalidate JWTs. Public and machine/provider endpoints declare distinct trust policies.
 
-Application owns `ICurrentActor`; API implements it from authenticated `HttpContext.User`. Application does not depend on HttpContext, ClaimsPrincipal or ASP.NET types. The approved conceptual shape is:
+Where the layered actor-adapter pattern is adopted, Application owns `ICurrentActor`; API implements it from authenticated `HttpContext.User`. Application does not depend on HttpContext, ClaimsPrincipal or ASP.NET types. Illustrative shape for a project with separate user and account identities:
 
 ```csharp
 public interface ICurrentActor
@@ -244,71 +269,75 @@ public interface ICurrentActor
 }
 ```
 
-Actual names/types must match the real token contract. Do not infer that `sub` is AccountId or `jti` is a GUID session key. Fail closed on missing/malformed required actor claims. This adapter exposes token-time identity only: no automatic account/session fetch, JWT validation, UserService call or current-access authorization. Never trust body-selected actor IDs or spoofable headers. User data can be shared across Accounts; another active Account does not legitimize acting as the bound Account.
+Actual names/types must match the real token contract. Do not infer that `sub` is AccountId or `jti` is a GUID session key. Fail closed on missing/malformed required actor claims. In a token-time actor adapter, expose token-time identity only: no implicit account/session fetch, JWT validation, identity-service call or current-access authorization. Never trust body-selected actor IDs or spoofable headers. If user data is shared across Accounts, another active Account does not legitimize acting as the bound Account.
 
 ### Service-to-service authentication
 
-Use a signed, short-lived service JWT in the `Authorization: Bearer` header for new internal HTTP capabilities. At API ingress, validate the signature against a trusted key, the signing algorithm, issuer, sender identity, audience for the receiving service, lifetime, and permission for the specific capability. Bind the sender to the authenticated JWT claims. A standalone sender or audience header carries no authentication authority. Keep machine identity separate from Driver identity and use protected transport outside explicitly configured local development.
+Where service JWT authentication is approved, use a signed, short-lived service JWT in the `Authorization: Bearer` header for new internal HTTP capabilities. At API ingress, validate the signature against a trusted key, signing algorithm, issuer, sender identity, audience for the receiving service, lifetime, and permission for the specific capability. Bind the sender to authenticated JWT claims. A standalone sender or audience header carries no authentication authority. Keep machine identity separate from end-user identity and use protected transport outside explicitly configured local development. If a different approved mechanism is used, retain its equivalent security guarantees.
 
-The approved Operations → Facility implementation is the reference. Operations holds its own RSA private signing key. Facility receives the matching public key and restricts access to the reservation dependency capability. Keep existing exceptions limited to their approved endpoints. Changes to existing integrations need their own migration plan. See the [Facility service JWT contract](../03-design/api/reservation-facility-dependency-api-design.md).
+Illustrative asymmetric-key service integration: the calling service holds its own RSA private signing key; the receiving service receives the matching public key and restricts access to the approved dependency capability. Keep existing exceptions limited to approved endpoints. Changes to existing integrations need their own compatibility/migration plan. Read the actual service authentication contract.
 
-**Deferred:** Pairwise service keys or encryption for service traffic, including possible broker payload encryption, require a separate design and approval covering key distribution, rotation and recovery. JWT signing authenticates the sender and protects token integrity. TLS protects HTTP traffic in transit.
+**Separate design gate:** Pairwise service keys or additional encryption for service traffic, including possible broker payload encryption, require separate approval covering key distribution, rotation and recovery. JWT signing authenticates the sender and protects token integrity. TLS protects HTTP traffic in transit.
 
-### UserService public signing keys and startup order (SPARK-327)
+### Public signing keys and startup order (JWT/JWKS profile)
 
-**Current implementation:** UserService issues RS256 access tokens and anonymously publishes its active public key at `GET /.well-known/jwks.json` (configurable `Jwt:JwksPath`). Only UserService receives the RSA private PEM/Base64. FacilityService, OperationService and PaymentService receive public trust configuration but **do not yet implement JWKS-backed JWT authentication**. Payment's Development authentication handler is not JWT validation. Do not interpret populated configuration or a healthy container as proof that consumer JWT protection exists. Consumer middleware remains a separate implementation task, as confirmed on 2026-11-06.
+**Verify current implementation first:** An identity provider may issue RS256 access tokens and publish public verification keys at `GET /.well-known/jwks.json` (or configured path). Only the issuer receives the private signing key. Inspect each consumer's actual middleware and configuration; populated public-trust settings, development authentication handlers and healthy containers do **not** prove JWKS-backed JWT authentication. Identify missing consumer middleware as a distinct task, not an implemented capability.
 
 Consumers obtain **public verification keys**, never the signing private key:
 
 | Consumer configuration | Local host process | Docker application network |
 | --- | --- | --- |
-| `JwtValidation:Issuer` | `SmartParking.UserService` | Same configured issuer |
-| `JwtValidation:Audience` | `SmartParking` | Same configured audience |
-| `JwtValidation:JwksUri` | `http://localhost:5035/.well-known/jwks.json` | `http://user-service:8080/.well-known/jwks.json` |
+| `JwtValidation:Issuer` | `<approved issuer>` | Same configured issuer |
+| `JwtValidation:Audience` | `<approved audience>` | Same configured audience |
+| `JwtValidation:JwksUri` | `http://localhost:<host-port>/.well-known/jwks.json` | `http://identity-service:<internal-port>/.well-known/jwks.json` |
 
-These are example defaults; preserve environment overrides and the configured JWKS path. Docker uses service DNS and the internal port, not `localhost:5035` (which would refer to the consumer container itself). Host runners/setup supply the corresponding host URI. The endpoint needs neither a bearer token nor `X-Service-Key`.
+These are illustrative configuration names and URL patterns, not defaults. Preserve environment overrides and configured JWKS path. Docker uses service DNS and internal ports, not host localhost (which would refer to the consumer container itself). Host runners supply the corresponding host URI. A public JWKS endpoint normally needs neither a bearer token nor a service key; confirm the actual contract.
 
-The response is the standard `{"keys":[...]}` document. Each active RSA JWK has `kid`, `kty=RSA`, `use=sig`, `alg=RS256`, `n` and `e`. Match the JWT header's `kid` to a trusted public key, then let authentication middleware validate the signature, issuer, audience, RS256, expiration/not-before and required actor claims. A matching `kid` or decoded payload alone is not validation. Trust only the configured JWKS URL; never follow JWT-supplied `jku`/`x5u` locations. Use HTTPS/protected transport outside the documented local Development network. See the [JWKS contract](../03-design/api/userservice-jwks-api-design.md) and [Microsoft JWT bearer guidance](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-jwt-bearer-authentication?view=aspnetcore-10.0).
+The response is the standard `{"keys":[...]}` document. For an RS256 profile each active RSA JWK has `kid`, `kty=RSA`, `use=sig`, `alg=RS256`, `n` and `e` as applicable. Match the JWT header's `kid` to a trusted public key, then let authentication middleware validate signature, issuer, audience, allowed algorithm, expiration/not-before and required claims. A matching `kid` or decoded payload alone is not validation. Trust only the configured JWKS URL; never follow JWT-supplied `jku`/`x5u` locations. Use HTTPS/protected transport outside documented local development. Consult the current JWKS contract and version-matched framework JWT guidance.
 
-UserService currently exposes a **JWKS endpoint, not an OpenID Connect discovery document**. Do not assign that JSON URL to `Authority`/OIDC `MetadataAddress` and assume automatic discovery will work. The future implementation must use an appropriate JWKS retriever/configuration manager integrated with authentication middleware, with inward-owned configuration and Infrastructure transport. Controllers and Domain must not perform key downloads or custom JWT validation.
+A **JWKS endpoint is not an OpenID Connect discovery document**. Do not assign a bare JWKS JSON URL to `Authority`/OIDC `MetadataAddress` and assume discovery will work. Use an appropriate approved JWKS retriever/configuration manager integrated with authentication middleware, inward-owned configuration and Infrastructure transport. Controllers and Domain must not perform key downloads or custom JWT validation.
 
-**Startup/concurrency requirements for that future implementation:**
+**Startup/concurrency requirements when implementing this profile:**
 
-- Starting a consumer must not require a successful network request to UserService. Avoid synchronous key downloads in constructors, DI factories or host startup. A background warm-up must handle DNS failures, refused connections, timeouts and non-success responses without terminating the host.
+- Starting a consumer must not require a successful network request to identity service. Avoid synchronous key downloads in constructors, DI factories or host startup. A background warm-up must handle DNS failures, refused connections, timeouts and non-success responses without terminating the host.
 - Without a usable trusted key, protected requests fail closed with the approved authentication/dependency error contract. Never accept an unverified token, generate a replacement key, or fall back to a shared signing secret. Keep process liveness separate from authentication readiness; a key-service outage should not produce a restart loop.
-- Cache public keys and validate locally. The current publisher advertises `Cache-Control: public, max-age=300`. Bound cache freshness and any permitted stale-key grace explicitly in the consumer design; do not keep stale keys indefinitely or silently extend token expiration. Failed downloads must not replace a valid cached key set with an empty set.
+- Cache public keys and validate locally. Inspect the publisher's cache headers and approved key-rotation policy. Bound cache freshness and any permitted stale-key grace explicitly; do not keep stale keys indefinitely or silently extend token expiration. Failed downloads must not replace a valid cached key set with an empty set.
 - Coordinate concurrent refreshes so many requests/unknown `kid` values do not each launch a download. Use a shared in-flight refresh per configured issuer, bounded timeout, retry backoff/jitter and throttling for unknown-key refreshes. Publish a fully validated key-set snapshot atomically. Request cancellation must not corrupt the shared snapshot or leave a refresh lock held.
-- Unknown `kid` remains untrusted until a bounded refresh obtains a matching valid key. Cached trusted keys may be used only within the approved cache policy. Recovery must work after UserService becomes available, without restarting consumers. Specify timeout/backoff/cache-grace values and error-envelope details in the consumer task before implementing them; this section does not claim a cache/refetch implementation already exists.
+- Unknown `kid` remains untrusted until a bounded refresh obtains a matching valid key. Cached trusted keys may be used only within the approved cache policy. Recovery must work after identity service becomes available, without restarting consumers. Specify timeout/backoff/cache-grace values and error-envelope details in the consumer task before implementing them; this section does not claim a cache/refetch implementation already exists.
 - Keep key discovery separate from per-request Account/session freshness and REQUEST Sagas. Public-key caching is not an authorization-state cache and does not change the approved TOKEN/REQUEST rules below.
 
-Future consumer tests must cover cold start with UserService unavailable; eventual recovery; warm-cache outage; simultaneous cold/unknown-key requests; malformed/empty JWKS; an unknown key that remains unknown; wrong algorithm/issuer/audience/signature; key-set replacement; and continued process liveness. Current publication has one active key; overlapping rotation is still deferred.
+Consumer tests must cover cold start with the identity service unavailable; eventual recovery; warm-cache outage; simultaneous cold/unknown-key requests; malformed/empty JWKS; an unknown key that remains unknown; wrong algorithm/issuer/audience/signature; key-set replacement; and continued process liveness. Verify single-key versus overlapping rotation from the actual contract; do not assume rotation support.
 
-**Current Docker startup checks and limits:** current consumers do not fetch UserService/JWKS at startup. The reusable `node --test tests/startup/consumer-startup.test.cjs` check starts compiled Facility/Operation/Payment APIs with an unavailable UserService endpoint and dummy database settings, verifies `/health` remains 200, and asserts no startup request to UserService. Run after building the solution. This proves the present startup behavior; it does not prove future consumer authentication or business operations work during an outage.
+**Startup checks and limits:** Inspect any existing startup test. A useful controlled check starts compiled consumers with an unavailable identity-service endpoint and isolated dummy database settings (only where safe), verifies the approved liveness endpoint, and asserts no prohibited startup request to the identity service. Record the actual build and test commands. This proves startup behavior at that revision; it does not prove authentication or business operations work during an outage.
 
-The schema and app Compose files are separate projects. An external Docker network supplies connectivity, not dependency ordering. Run setup's schema initialization/migration phase to completion before starting app services; setup already uses `compose up -d --wait` for infrastructure, then applies migrations. For an already initialized environment, wait for schema infrastructure health before the app runner. Starting both project groups simultaneously from Docker Desktop does not guarantee database readiness, and UserService's Development seeding still needs its database. Do not claim this JWT task fixes every database/migration startup race. Within a single Compose model, `depends_on: condition: service_healthy` can gate a dependency, but it does not replace recovery when that dependency later goes down ([Docker startup-order documentation](https://docs.docker.com/compose/how-tos/startup-order/)).
+If schema and application Compose files are separate projects, an external Docker network supplies connectivity, not dependency ordering. Complete approved schema initialization/migration before starting app services; where supported, use `compose up -d --wait` for infrastructure health, then apply approved migrations. For initialized environments, wait for infrastructure health before the app runner. Simultaneous starts do not guarantee database readiness; development seeding may require the database. Do not claim a JWT change fixes every startup race. Within a single Compose model, `depends_on: condition: service_healthy` can gate a dependency, but does not replace recovery when it later goes down ([Docker startup-order documentation](https://docs.docker.com/compose/how-tos/startup-order/)).
 
-### TOKEN, REQUEST and non-user origins
+### TOKEN, REQUEST and non-user origins (conditional authorization profile)
 
-- `TOKEN` is the initial default for authenticated end-user business operations. Enforce endpoint policy, local ownership/scope and Domain invariants; do not contact UserService solely to refresh claims. Remaining token-lifetime staleness is accepted.
-- The matrix selects exactly six `REQUEST` families. The HTTP handler atomically persists pending workflow intent plus outbox and returns accepted/pending, never a premature final success. It does not synchronously query UserService for freshness.
+Use these named modes only when the project explicitly approves them. If an existing profile differs, follow the approved contract and request approval for any change. Do not weaken project-specific freshness requirements.
+
+- `TOKEN` is the default only where the approved classification matrix says so. Enforce endpoint policy, local ownership/scope and Domain invariants; do not contact the identity service solely to refresh claims when token-time authority is explicitly accepted. Remaining token-lifetime staleness must be approved.
+- The approved matrix selects the `REQUEST` operation families. The HTTP handler atomically persists pending workflow intent plus outbox and returns accepted/pending, never a premature final success. Under this profile it does not synchronously query the identity service for freshness.
 - A durable Saga obtains Account-current authority asynchronously. Only explicitly approved independent reversible/speculative steps may overlap that check. Persist each branch outcome and cancellation intent; join the current correlated outcomes. Accepted `Allowed` and all required prerequisites gate finalization/irreversible protected effects. Denial with in-flight/unknown work requires reconciliation or compensation before clean cancellation is reported.
-- UserService evaluates current User/Account/role authority, not a token-role echo. The resource owner still decides ownership, facility/lot scope and business truth. Account-current does not guarantee exact browser-session continuity after admission; JWT expiry or session-only revocation does not automatically cancel the Saga.
-- UserService-owned login/refresh/security workflows use authoritative local checks, concurrency and audit without an authorization Saga merely for local data. Existing local security/factor versions are not the deferred distributed AccessVersion.
-- Internal consumers, devices and payment providers use service/device/provider trust; do not fabricate an end-user actor. Chatbot actions inherit the underlying action's freshness and user-confirmation requirement. Checkout preserves approved safety/obligation exceptions; account lock cannot strand physical exit.
+- The identity authority evaluates current user/account/role authority, not a token-role echo. The resource owner still decides ownership, tenant/resource scope and business truth. Account-current does not guarantee exact browser-session continuity after admission; under this profile JWT expiry or session-only revocation does not automatically cancel the Saga. Follow the approved revocation semantics.
+- Identity-service-owned login/refresh/security workflows use authoritative local checks, concurrency and audit without an authorization Saga merely for local data. Existing local security/factor versions do not imply a distributed AccessVersion mechanism.
+- Internal consumers, devices and external providers use service/device/provider trust; do not fabricate an end-user actor. Agent/chatbot actions inherit the underlying action's freshness and user-confirmation requirement. Preserve explicitly approved safety/obligation exceptions (for example, an account lock must not strand a person where a physical exit obligation applies).
 
-Current-access integration uses inward-owned semantic contracts. The approved illustrative `ICurrentAccountAccessRequester.RequestAsync(CurrentAccountAccessRequest, CancellationToken)` dispatches/records a request, not a grant. Include workflow/correlation ID, AuthorizationAttemptId, AttemptNumber, trusted actor snapshot and approved policy context; exact wire fields remain a use-case contract. Infrastructure owns MassTransit/RabbitMQ and scheduling adapters. Never persist raw JWT/refresh/password/MFA credentials in workflows, messages, domain records or logs.
+Current-access integration uses inward-owned semantic contracts. Illustrative `ICurrentAccountAccessRequester.RequestAsync(CurrentAccountAccessRequest, CancellationToken)` dispatches/records a request, not a grant. Include workflow/correlation ID, authorization attempt identity/number, trusted actor snapshot and approved policy context; exact wire fields remain a use-case contract. Infrastructure owns approved broker/scheduling adapters. Never persist raw JWT/refresh/password/MFA credentials in workflows, messages, domain records or logs.
 
-Do not initially introduce `IAuthorizationRequirement`, `IRequiresAuthenticatedActor`, `IRequiresCurrentAccess`, an executable `AuthorizationFreshness` enum or a generic authorization-dispatch MediatR pipeline. Classification is a reviewed design contract, not automatic runtime enforcement. No freshness attribute, property, registry entry or equivalent code-level declaration is required on controllers, commands, queries or handlers. Follow the matrix and implement/test the corresponding behavior directly; references to "declared freshness" mean the documented design choice only. `COMMIT`, general `WORKFLOW`, AccessHandle and AccessVersion remain deferred.
+Do not introduce `IAuthorizationRequirement`, `IRequiresAuthenticatedActor`, `IRequiresCurrentAccess`, an executable `AuthorizationFreshness` enum or a generic authorization-dispatch pipeline merely because this profile exists. Classification is a reviewed design contract, not automatic runtime enforcement. No freshness attribute, property, registry entry or equivalent declaration is required unless explicitly approved. Follow the matrix and implement/test corresponding behavior directly. Additional `COMMIT`/`WORKFLOW` modes, AccessHandle and AccessVersion require separate design approval.
 
 ### Saga reliability and design gates
 
-Use the approved numeric policies and profiles in [ADR §9](../02-architecture/architecture-decisions/authorization-freshness-and-current-access.md#9-global-saga-retry-redelivery-timeout-and-unknown-outcome-policy); document justified overrides and tests. Do not multiply middleware redelivery with Saga reissue schedules. New current-access evaluations get new AuthorizationAttemptIds; retries of the same business effect reuse its stable OperationId. Fence stale-attempt ALLOW, duplicates, expired commands and terminal-state resurrection. Authorization unavailability is distinct from denial; an unknown effect is distinct from failure. Reconcile by the owner's authoritative evidence; `NotFound` alone does not prove no effect. Compensation has its own stable identity referencing the original effect.
+Use the approved numeric retry/redelivery/timeout and unknown-outcome policies from the current ADR; document justified overrides and tests. Do not multiply middleware redelivery with Saga reissue schedules. New current-access evaluations get new authorization attempt IDs; retries of the same business effect reuse its stable operation ID. Fence stale-attempt ALLOW, duplicates, expired commands and terminal-state resurrection. Authorization unavailability is distinct from denial; an unknown effect is distinct from failure. Reconcile by the owner's authoritative evidence; `NotFound` alone does not prove no effect. Compensation has its own stable identity referencing the original effect.
 
 Every important Saga must specify permitted speculative effects and limits, separate branch state/join, authorization gate, actor/policy contract, retry owner and total budget, deadlines, idempotency/retention, status reconciliation, denial with late/in-flight effects, accepted post-ALLOW race, revocation by state, pivot, compensation, forward recovery and manual-review/observability behavior. Missing material details are unfinished design: surface that boundary and continue independent work. No global capacity-hold policy or timestamp cleanup is implied. Preserve historical, physical and financial facts.
 
-SignalR is best-effort revocation UX after backend security commit. Backend targets affected connections; client clears credentials/state/caches, stops reconnect and returns to Sign In without normal logout against an already revoked session. Missing delivery does not enforce freshness; scale-out remains deferred. See ADR §16 for the conceptual contract.
+Where approved, SignalR (or equivalent realtime transport) is best-effort revocation UX after backend security commit. Backend targets affected connections; client clears credentials/state/caches, stops reconnect and returns to Sign In without normal logout against an already revoked session. Missing delivery does not enforce freshness; scale-out requires a separate approved design if needed. Follow the current revocation contract.
 
 ## 5. Tracked writes, UoW and atomic authorization
+
+Apply the EF Core specifics when using EF Core; otherwise enforce equivalent transaction, freshness, concurrency and narrow-write guarantees in the installed persistence mechanism. For purely in-memory/algorithmic state, apply the same reasoning to shared mutable state, ownership, rollback, synchronization and atomic publication; do not add a database.
 
 Load a tracking entity in the intended scoped context, apply a narrow domain mutation, then save through the UoW. Do not call DbSet.Update merely to save one changed field. A no-tracking object will not persist by mutation alone; use a deliberate attached/targeted update design if chosen.
 
@@ -385,13 +414,13 @@ Shared implementation requirements:
 - use existing spacing, typography, component and breakpoint conventions before inventing a parallel responsive system;
 - keep feature-specific layout/content requirements in the applicable product/task/FE documentation rather than promoting them into this global coding guide.
 
-The shared coding guide defines **responsive implementation quality**, not the exact layout of individual SmartPark pages.
+The shared coding guide defines **responsive implementation quality**, not the exact layout or language of individual project pages.
 
 ### Event-driven updates and polling approval gate
 
-Prefer approved backend SignalR events for frontend updates where those events are available. Fetch an initial authoritative snapshot and reconcile after reconnecting; coalesce event bursts and refresh only affected resources rather than repeatedly reloading the whole screen.
+Prefer approved backend SignalR events (or equivalent realtime notifications) for frontend updates where those events are available. Fetch an initial authoritative snapshot and reconcile after reconnecting; coalesce event bursts and refresh only affected resources rather than repeatedly reloading the whole screen.
 
-**Prioritize SignalR and closing backend event-contract gaps over making the frontend poll resources.** If the required event support is missing, incomplete or unclear, prepare a backend handoff with explicit requirements and a proposed contract before choosing a polling workaround. Identify the owning service, committed changes that trigger notifications, event names and payload/resource identifiers, authorized recipient scope, and snapshot/reconnect reconciliation behavior. Distinguish proposed contracts from implemented capabilities; do not invent event support or modify backend code outside the authorized task scope. Request the backend work/contract clarification needed for event-driven updates and continue independent frontend work while that dependency is pending. Any polling still required must pass the approval gate below.
+**Prioritize approved event-driven notifications and closing backend event-contract gaps over making the frontend poll resources.** If required support is missing, incomplete or unclear, prepare a backend handoff with explicit requirements and proposed contract before choosing polling. Identify owner, committed changes that trigger notifications, event names and payload/resource identifiers, authorized recipient scope, and snapshot/reconnect reconciliation. Distinguish proposals from implemented capabilities; do not invent support or modify backend outside scope. Request backend work/contract clarification and continue independent frontend work. Any polling still required must pass the approval gate below.
 
 **Polling is a last resort, including fallback polling during a disconnected realtime connection. Before implementing new polling or expanding existing polling, explicitly explain why event-driven updates cannot satisfy the requirement and obtain the project owner's explicit approval.** "Owner" here means the project owner/requesting decision-maker, not the application's Owner role. A missing backend event or a connection failure is a reason to propose polling, not automatic permission to implement it.
 
@@ -399,13 +428,15 @@ The proposal must identify the affected endpoints, trigger/start conditions, int
 
 ## 7. Uniform errors and practical OCP
 
+Use the project's approved error and logging contract. The following framework-specific guidance applies to compatible ASP.NET Core projects; other applications must provide equivalent stable, safe error reporting, correct exit/status semantics and cancellation handling.
+
 Use the **built-in ASP.NET Core exception-handling middleware** via `UseExceptionHandler(...)` together with DI-registered `IExceptionHandler` implementations (`AddExceptionHandler<T>()`). `IExceptionHandler` is the framework-supported handling strategy invoked by the exception-handler middleware; it does **not** remove middleware from the request pipeline.
 
-For SmartPark, do not maintain a parallel custom catch-all `ExceptionHandlingMiddleware` that duplicates this framework mechanism unless a new approved requirement demonstrates a need the built-in pipeline cannot satisfy. This direction uses the existing .NET 10 capability and keeps exception classification/translation extensible without making one custom middleware own every exception rule.
+For compatible ASP.NET Core projects adopting this direction, do not maintain a parallel custom catch-all `ExceptionHandlingMiddleware` duplicating the framework mechanism unless an approved requirement demonstrates a need the built-in pipeline cannot satisfy. Verify the installed .NET version. Preserve extensible exception classification and translation without making one custom middleware own every exception rule.
 
 Use API-owned `IExceptionHandler` integration, dictionary-based known-exception mapping and safe fallback. Keep core response-writing stable as mappings are extended. Small central registration is acceptable; introduce feature mapping providers when they earn their complexity. Do not require one class per exception.
 
-The approved public error envelope is based on `success`, `code`, `message`, `errors`, and `traceId` as applicable. The actual HTTP status belongs to the HTTP response status and is **not duplicated in the JSON body**.
+For projects using this public error-envelope convention, the fields are `success`, `code`, `message`, `errors`, and `traceId` as applicable. Actual HTTP status belongs to the response status and is **not duplicated in the JSON body**. If the project has an approved different wire format, do not silently change it.
 
 ```csharp
 // Internal API translation model; never serialize this whole object.
@@ -423,34 +454,36 @@ Register known handling before safe unexpected-error fallback. Unknown exception
 
 Integrate non-exception producers separately through shared error formatting: MVC binding/validation, JWT challenge/forbid, applicable route/client/status errors such as 404/405/415/429. Preserve WWW-Authenticate: Bearer. Adopting IExceptionHandler does not automatically cover those responses or authorize changing the envelope to ProblemDetails.
 
-Once Response.HasStarted, propagate failure appropriately; do not swallow it or append another JSON envelope. Keep HEAD and 204 bodyless, and binary/streaming success responses intact. Distinguish client cancellation from unexpected failures. Configure .NET 10 handled-exception diagnostics deliberately and assign one unexpected-error logging owner.
+Once Response.HasStarted, propagate failure appropriately; do not swallow it or append another JSON envelope. Keep HEAD and 204 bodyless, and binary/streaming success responses intact. Distinguish client cancellation from unexpected failures. Configure version-specific handled-exception diagnostics deliberately and assign one unexpected-error logging owner.
 
-## 8. Logging and RabbitMQ/MassTransit
+## 8. Logging and asynchronous integration
 
-Use Microsoft `ILogger<T>` with providers; do not implement an unnecessary custom logger or route routine diagnostics through business messaging. Request completion logging records safe metadata, duration/status and correlation. Do not log passwords, tokens, OTPs, raw request bodies, PII, or other sensitive user-provided data by default. Redact/structure sensitive identifiers according to the applicable security/audit contract. Separate operational logs from business audit records.
+Apply the RabbitMQ/MassTransit, transactional outbox and Quartz.NET details below when those mechanisms are approved and installed. For other stacks preserve the same authority, durability, idempotency, recovery and verification guarantees through their approved equivalents. Do not introduce these mechanisms into a project that has no such requirement.
+
+Use the established structured logging framework (for .NET, Microsoft `ILogger<T>` with providers); do not implement an unnecessary custom logger or route routine diagnostics through business messaging. Request/process completion logging records safe metadata, duration/status and correlation. Do not log passwords, tokens, OTPs, raw request bodies, PII, or other sensitive user-provided data by default. Redact/structure sensitive identifiers according to the applicable security/audit contract. Separate operational logs from business audit records.
 
 ### Service integration decision rule
 
-Use **synchronous internal service APIs** when the approved interaction requires an immediate authoritative response. `REQUEST` freshness explicitly uses durable asynchronous admission and Saga coordination; it is not an immediate HTTP dependency.
+Use **synchronous internal service APIs** when the approved interaction requires an immediate authoritative response. Under the optional `REQUEST` freshness profile, durable asynchronous admission and Saga coordination are intentional, not an immediate HTTP dependency.
 
-Use **RabbitMQ/MassTransit** for durable facts, asynchronous commands, downstream reactions and eventually consistent integration.
+Use **the approved durable messaging mechanism** (RabbitMQ/MassTransit in this reference profile) for durable facts, asynchronous commands, downstream reactions and eventually consistent integration.
 
 Do not use publish/subscribe merely as blocking RPC in disguise. Approved asynchronous current-access requests and correlated Saga outcomes are intentional durable workflows.
 
-A business dependency does not automatically require a synchronous network dependency. For example, Parking Operations may business-depend on successful payment without keeping an HTTP request open while waiting for payment confirmation.
+A business dependency does not automatically require a synchronous network dependency. For example, fulfillment may depend on successful payment without keeping an HTTP request open while waiting for confirmation.
 
 Use HTTP when the caller needs the authoritative result now to continue the current request, for example:
 
-- recognize plate when recognition is a required immediate dependency;
-- find/validate the current parking session;
+- obtain a required immediate recognition or computation result;
+- find/validate the current authoritative resource or session;
 - calculate authoritative price;
 - create/retrieve a payment intent.
 
 Use a RabbitMQ integration event when a durable business fact has already occurred and other services need to react eventually and reliably, for example:
 
 - `PaymentSucceeded`;
-- `ReservationExpired`;
-- `VehicleEntered`;
+- `ResourceReservationExpired`;
+- `ResourceAllocated`;
 - `CheckoutCompleted`;
 - `RefundCompleted`.
 
@@ -464,7 +497,7 @@ For a known business trigger, **react to the committed fact or command** rather 
 
 For a deadline such as hold expiry H, prefer **one durable scheduled command at the authoritative deadline**, if the installed infrastructure actually supports durable delayed delivery. Its handler must lock/reload current state and evaluate authoritative database time and business guards; an event becoming due is not itself proof the hold must expire. Duplicate, early, late or reordered delivery must be safe. A delayed/missed expiry notification cannot extend an expired hold: other capacity writers must still evaluate the stored deadline when deciding conflicts.
 
-**Use Quartz.NET when a job scheduler is needed.** Before replacing a polling worker, trace each responsibility and verify what the existing MassTransit messages, transactional outbox, and owner recovery paths already cover. Retire redundant work and close missed event handoffs at the owning transaction. Bring Quartz.NET forward for separate plan approval only when a required deadline or time-based recovery has no proven durable trigger. Keep Quartz integration in Infrastructure and dispatch to existing Application commands or approved MassTransit endpoints. For restart-safe jobs, use a persistent job store and stable job and trigger identities. Define missed-trigger behavior and verify failover for the intended deployment topology. Keep business deadlines and idempotency checks in the owning service.
+**Use Quartz.NET when a job scheduler is needed and the project approves the .NET scheduling profile.** Otherwise propose the existing approved durable scheduler or a justified alternative. Before replacing a polling worker, trace responsibilities and verify what existing broker messages, transactional outbox and owner recovery paths already cover. Retire redundant work and close missed event handoffs at the owning transaction. Bring a new scheduler forward for separate plan approval only when a required deadline or time-based recovery has no proven durable trigger. Keep integration in Infrastructure and dispatch to existing Application commands or approved messaging endpoints. For restart-safe jobs, use a persistent job store and stable job/trigger identities. Define missed-trigger behavior and verify failover for intended deployment topology. Keep business deadlines and idempotency checks in the owning service.
 
 **Verify the scheduling setup before implementing.** Check compatibility with the installed .NET and MassTransit versions, schema provisioning, message delivery, and restart and rollback behavior. Prove recovery across the business commit, Quartz trigger registration, and command execution or handoff. A timer, process-local `Task.Delay`, or an in-memory job store can lose scheduled work on restart. Package selection, schema changes, hosting and rollout still require the existing plan approval.
 
@@ -474,11 +507,11 @@ Document trigger ownership, transaction/outbox boundary, stable identity, retry 
 
 ### Messaging implementation boundary
 
-Define Application `IEventPublisher`/integration ports and implement them using Infrastructure MassTransit/RabbitMQ. Verify installed versions and scoped dependencies. Keep Domain independent of transport packages. Use approved event ownership, schema/version, identifiers, intended consumers and minimal payload. Do not invent downstream uses. Audit identity must distinguish actor Account from affected User. Resolve no-op event semantics explicitly.
+Define inward-owned integration ports (such as Application `IEventPublisher`) and implement them in approved Infrastructure adapters. Verify installed versions and scoped dependencies. Keep Domain independent of transport packages. Use approved event ownership, schema/version, identifiers, intended consumers and minimal payload. Do not invent downstream uses. Audit identity must distinguish acting identity from affected subject/account where applicable. Resolve no-op event semantics explicitly.
 
 When a business state change and its integration event must not diverge, use the framework-supported transactional Bus Outbox with the **same owning DbContext** so the business mutation and outbox rows commit atomically. A single `SaveChangesAsync` does not need an extra manual transaction solely for the outbox; introduce an explicit transaction only when the use case spans multiple saves/database steps that must commit as one unit. Do not substitute direct publication, an in-memory buffer or a bespoke relay without a new decision.
 
-The following **profile mutation is only an illustrative SmartPark example** of the general atomic-outbox rule; it does not make profile publication mandatory for unrelated features:
+The following **profile mutation is only an illustrative example** of the general atomic-outbox rule; it does not make profile publication mandatory for unrelated features:
 
 ```csharp
 // Illustrative ordering: publisher is scoped and configured for the EF Bus Outbox.
@@ -496,15 +529,17 @@ Expect duplicate delivery; future consumers need idempotency and atomic processi
 
 ## 9. Schema and rollout constraints
 
+Apply when the project uses persistent schema/migrations or distributed deployment; for CLI/library projects, preserve file-format, API/ABI, packaging and output compatibility as required. No schema or deployment changes are implied.
+
 Inspect existing EF mappings/migrations/SQL scripts before proposing tables. Use installed MassTransit mappings for compatible outbox entities and indexes; distinguish required producer and consumer state. Do not create overlapping custom tables.
 
-Generate a reviewable PostgreSQL script and explain tables/indexes, cleanup, permissions, deployment order and risky rollback. Keep migration/model snapshot consistent where applicable. Never auto-apply to existing/shared DB or enable startup migrations under the current approval. Disposable verified isolated test DBs are separate from user schema deployment.
+Generate a reviewable database migration/script (PostgreSQL SQL where applicable) and explain tables/indexes, cleanup, permissions, deployment order and risky rollback. Keep migration/model snapshot consistent where applicable. Never auto-apply to existing/shared DB or enable startup migrations under the current approval. Disposable verified isolated test DBs are separate from user schema deployment.
 
 When a feature's correctness depends on the transactional outbox, missing required outbox schema means that feature is not deployment-ready. Never hide missing schema with direct publishing, dropped events or fake success. Distinguish code completion from deployment readiness.
 
 ## 10. Verification and handoff
 
-Review behavior, not merely coverage percentages. **First confirm the implemented changes match the plan explicitly approved by the user**, including any authorized deviations and risk controls. Execute focused new-behavior tests **and regression tests for affected existing call paths**; do not repeat broad testing without a concrete reason. Report actual commands/outcomes, baseline differences, failures, skips, and environment limitations. Never inherit old session results as current evidence.
+Review behavior, not merely coverage percentages. **First confirm the implemented changes match the plan explicitly approved by the user**, including authorized deviations and risk controls. Execute focused new-behavior tests **and regression tests for affected existing call paths**; do not repeat broad testing without a concrete reason. Report actual commands/outcomes, baseline differences, failures, skips and environment limitations. Preserve accepted historical results with revision/configuration/fixture provenance; never present them as fresh execution. Reuse unchanged evidence when still applicable; retest changes and affected dependencies, then run the approved phase-completion suite. Resume from the last accepted checkpoint rather than restarting.
 
 Use the lightest verification level that can actually prove the behavior. Respect an explicit user instruction to leave smoke, integration, automated-test execution or Postman/manual runs to the user: still author appropriate tests and give exact commands/UI steps, but mark them **NOT RUN — USER VERIFICATION REQUIRED** instead of executing them or claiming a pass. Lightweight build/static checks remain optional within the user's permitted scope.
 
@@ -528,16 +563,18 @@ A real RabbitMQ integration test is required when the claim depends on broker to
 Select verification categories according to the behavior changed; do not mechanically run irrelevant suites:
 
 - HTTP success plus applicable binding/type/content errors; correct status/envelope; challenge/forbid headers; 404/405/415/429 or other framework producers when relevant.
-- Authorization for every role/scope affected by the feature, including TOKEN/REQUEST behavior selected by the approved matrix and use-case design, UserService local security checks, own-resource/tenant/site boundaries, accepted stale/revocation windows, and service-to-service identity where applicable. For REQUEST test either branch order, denial during in-flight work, late success, stale authorization attempts, unknown outcomes, deadlines and restart recovery; no speculative step is enabled without its own approval.
+- Authorization for every affected role/scope, including TOKEN/REQUEST if selected by the approved matrix, identity-owner local security checks, own-resource/tenant/resource boundaries, accepted stale/revocation windows and service identity. For REQUEST test either branch order, denial during in-flight work, late success, stale authorization attempts, unknown outcomes, deadlines and restart recovery; no speculative step without its own approval.
 - Input and Domain boundary cases, including unknown JSON fields being ignored without mutating protected/unsupported fields.
 - Concurrency tests proportional to the actual invariant: simple accepted last-write-wins updates do not require lock/race harnesses solely for ceremony; flows that depend on serialization require real PostgreSQL conflicting interleavings, fresh-state verification and every participating writer/protocol.
 - When messaging/outbox is in scope: business/outbox atomicity, no event after rollback, stable event identity across delivery retries, duplicate/redelivery safety, broker outage/recovery, durable routing/topology and consumer idempotency as applicable.
 - Error-path behavior including response-started failures, HEAD/204/stream success, cancellation and redacted/nonduplicated logs when affected.
 - Frontend responsiveness across representative desktop/tablet/mobile widths when UI code changes.
+- For algorithms/optimization: independently derived expected results and counterexamples; boundary, precision, malformed input, degeneracy, cancellation, rollback/checkpoint preservation, deterministic or seeded reproduction, and resource stress where relevant. Test original input/output contracts and the actual serialized bytes. Distinguish proof/certified bounds from heuristic failures and estimates. Use the authoritative checker/oracle for acceptance; local checkers are provisional when they disagree or their authority is unknown. Visualization, approximate representations and browser calculations are diagnostics only; never let them mutate original outputs or certify correctness.
+- For benchmark-driven projects: freeze a reproducible baseline with revision, binary/build, configuration, seed, fixture manifest/hashes and raw measurements. Compare matched workloads, hardware/concurrency, measurement boundaries and equal budgets where needed. Separate correctness from objective quality and runtime; preserve the official priority order and full penalties for failures/timeouts. Measure relevant whole-process limits including startup/output and shutdown, and reserve a safety buffer. Report per-case and aggregate metrics, uncertainty, failure cases and profiling evidence. Keep development tuning separate from independent evaluation. Do not hardcode input identities or exploit checker discrepancies. Respect offline, allowed-dependency and other contest/evaluation restrictions. Do not claim an improvement from estimated metrics or from a changed benchmark configuration without disclosure.
 
 Mocked locks/transactions do not prove database concurrency. In-memory bus tests do not prove real RabbitMQ durability. A missing environment is a disclosed validation gap, not a pass. Use production-like DI to verify behaviors/adapters are actually registered.
 
-Deliver the **approved-plan reference and scope**, actual files changed, request-to-response call path, existing-call-path impact matrix (with before/after evidence), decisions versus proposals, SQL/setup instructions, tests and residual risks. Explicitly report plan deviations, unresolved assumptions, potential flaws that remain, and regression tests **NOT RUN**, together with their owners and reproduction steps. For PR review, lead with concrete defects and file/symbol evidence; distinguish requirements violations from style preferences. For coding tasks, report each completed slice, what was **not** implemented, its dependency/owner, and any exceptional-case next-slice proposal requiring approval. Include suggested Conventional Commit text without committing unless authorized. Checkpoint phases in the established task/session document to support resumption.
+Deliver the **approved-plan reference and scope**, actual files changed, end-to-end call/data path, existing-call-path impact matrix (with before/after evidence), decisions versus proposals, setup/migration instructions where applicable, tests and residual risks. Explicitly report deviations, unresolved assumptions, remaining flaws and regression tests **NOT RUN**, with owners and reproduction steps. For PR review, lead with concrete defects and file/symbol evidence; distinguish requirements violations from style preferences. For coding tasks, report each completed slice, what was **not** implemented, its dependency/owner, and any exceptional-case next-slice proposal requiring approval. Include suggested Conventional Commit text without committing unless authorized. Checkpoint phases in the established task/session document to support resumption. For experimental projects, include measured baseline/candidate deltas and a go/no-go recommendation without declaring untested methods ineffective.
 
 ## 11. Quick rejection checklist for agent-generated changes
 
@@ -546,14 +583,14 @@ Deliver the **approved-plan reference and scope**, actual files changed, request
 - Reject claims that a shared refactor is safe based only on a build or new-feature tests when previously working call paths were not inspected and regression-tested or clearly marked unverified.
 - Reject deletion of legacy code, tables, consumers or workers without verified remaining dependencies, historical-data/rollout obligations, compatible replacements and explicit retirement criteria.
 - Reject new or materially modified C# files declaring multiple named types, grouped contracts/handlers that were extended instead of extracting the touched legacy type, and file moves that silently change namespace, public contracts, business behavior or EF mapping.
-- Reject client-selected actor/owner identifiers used as authorization authority for own-resource operations, and reject authorization that ignores the authenticated/current Account/session/scope required by the contract.
-- Reject blanket current-access network checks for TOKEN, synchronous REQUEST admission, unapproved speculation, finalization before Allowed, fabricated user actors, raw JWT persistence, unbounded retry and unknown-as-failed cleanup.
+- Reject client-selected actor/owner identifiers used as authorization authority for own-resource operations, and authorization that ignores authenticated/current identity, account/session/tenant/scope required by contract.
+- For an approved TOKEN/REQUEST profile, reject blanket current-access network checks for TOKEN, synchronous REQUEST admission, unapproved speculation and finalization before Allowed. In any identity/workflow design reject fabricated actors, raw JWT persistence, unbounded retries and unknown-as-failed cleanup.
 - Reject transactions/locks added without an identified concurrency invariant, and reject atomic-authorization claims when competing writers are not coordinated through the same protocol and fresh state.
 - Reject broad tracked-entity Update or request-to-entity mapping that can overwrite security fields.
 - Reject unapproved client-controlled references, ownership claims, media/security-field mutations, or invented read conversions that are not supported by the authoritative contract.
-- Reject strict unknown-JSON rejection unless an approved endpoint contract explicitly requires it; reject ISender substitution against the approved IMediator convention; reject duplicated HTTP status in the public error body.
+- Reject strict unknown-JSON rejection against an approved permissive endpoint contract; reject ISender substitution against an approved IMediator convention; reject duplicated HTTP status in the public body when the approved envelope excludes it.
 - Reject safe-error claims that miss framework response producers, swallow started-response exceptions or expose unknown messages.
-- Reject a new custom catch-all exception middleware that duplicates the approved `UseExceptionHandler` + `IExceptionHandler` direction without explicit architecture approval.
+- For the approved ASP.NET error-handling profile, reject a new custom catch-all middleware duplicating `UseExceptionHandler` + `IExceptionHandler` without explicit architecture approval.
 - Reject direct broker publication presented as atomic outbox, silent unrouted events or claims that a future consumer receives historical publications automatically.
 - Reject RabbitMQ/pub-sub used as synchronous RPC in disguise when an immediate authoritative service API is the approved fit.
 - Reject Domain code that fetches repositories/services instead of receiving already-resolved facts from Application.
@@ -565,12 +602,14 @@ Deliver the **approved-plan reference and scope**, actual files changed, request
 - Reject repeated short-interval business-table polling presented as the default event-driven workflow when a supported durable trigger exists; also reject in-memory-only deadline timers or unapproved scheduler plugins masquerading as durable scheduling.
 - Reject implementations that expand through all hypothetical future slices without a checkpoint, duplicate an upstream service's financial/business ownership, or use SOLID as a pretext for needless abstractions.
 - Reject scripts auto-applied to the user DB, guessed schema, fabricated test passes, or concealed pending contract approvals.
+- Reject algorithm claims based only on visualization, approximations, unverified local checkers, or mismatched benchmark conditions. Reject hardcoded test recognition, invalid output, unapproved objective/constraint changes, unsafe deadline handling, or replacing a validated incumbent with a worse/unverified result. Reject deletion of a frozen comparison baseline required by the approved research plan.
+- Reject importing stack-specific conventions, stale task IDs, fixed environment values or invented service owners into unrelated projects; identify and justify applicable versus inapplicable checks.
 
 ## 12. Reference entry points
 
 Use version-matched official sources when implementation details are uncertain:
 
-- ASP.NET Core error handling: https://learn.microsoft.com/en-us/aspnet/core/fundamentals/error-handling?view=aspnetcore-10.0
+- ASP.NET Core error handling (select the installed framework version): https://learn.microsoft.com/en-us/aspnet/core/fundamentals/error-handling
 - EF tracking behavior: https://learn.microsoft.com/en-us/ef/core/querying/tracking
 - PostgreSQL locks: https://www.postgresql.org/docs/current/explicit-locking.html
 - MassTransit outbox: https://masstransit.io/documentation/patterns/transactional-outbox

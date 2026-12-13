@@ -11,7 +11,7 @@ internal sealed class WorkStats
 internal sealed class Blf(Problem problem, Nfp nfp, Deadline deadline, CancellationToken token, WorkStats stats)
 {
     private const long Slab = 128 * Nfp.Scale;
-    private sealed record Item(Rotation Rotation, Point64 Lower, Validator.Shape Shape);
+    internal sealed record Item(Rotation Rotation, Point64 Lower, Validator.Shape Shape);
     private sealed class Region(Rect64 rect)
     {
         public Paths64 Paths = [rect.AsPath()];
@@ -86,6 +86,19 @@ internal sealed class Blf(Problem problem, Nfp nfp, Deadline deadline, Cancellat
 
     public Placement? Place(Rotation[] rotations, int set, bool bestFit, bool useLeft, double tie)
     {
+        var best = Find(rotations, bestFit, useLeft, tie);
+        if (best == null) return null;
+        Add(best);
+        stats.Placed++;
+        return Pose(best, set);
+    }
+
+    internal static Placement Pose(Item item, int set) => item.Rotation.Pose(
+        new(item.Lower.X / (double)Nfp.Scale, item.Lower.Y / (double)Nfp.Scale), set);
+
+    // Repeated probes share insertion-only region caches without adding obstacles.
+    internal Item? Find(IReadOnlyList<Rotation> rotations, bool bestFit, bool useLeft, double tie, Item? exclude = null)
+    {
         Item? best = null;
         double bestScore = double.PositiveInfinity;
         foreach (var r in rotations)
@@ -120,6 +133,7 @@ internal sealed class Blf(Problem problem, Nfp nfp, Deadline deadline, Cancellat
                 bool found = false;
                 foreach (var p in candidates)
                 {
+                    if (exclude != null && exclude.Rotation.Id == r.Id && exclude.Lower == p) continue;
                     double score = Score(p);
                     if (score > bestScore + tie) break;
                     if (Math.Abs(score - bestScore) <= tie && best != null && p.Y >= best.Lower.Y) continue;
@@ -140,11 +154,35 @@ internal sealed class Blf(Problem problem, Nfp nfp, Deadline deadline, Cancellat
                 if (found && !bestFit) break;
             }
         }
-        if (best == null) return null;
-        grid.Add(best.Shape.Bounds, items.Count);
-        items.Add(best);
-        stats.Placed++;
-        usedRight = Math.Max(usedRight, best.Shape.Bounds.Right);
-        return best.Rotation.Pose(new(best.Lower.X / (double)Nfp.Scale, best.Lower.Y / (double)Nfp.Scale), set);
+        return best;
+    }
+
+    internal static Item FromPose(Rotation r, Placement pose)
+    {
+        var lower = pose.Anchor + new Point(r.Bounds.Left, r.Bounds.Bottom);
+        return new(r, new(Nfp.Grid(lower.X), Nfp.Grid(lower.Y)), r.At(lower));
+    }
+
+    internal bool Fits(Item item)
+    {
+        deadline.Check(token);
+        return problem.Sheet.Contains(item.Shape.Bounds, 1e-9) &&
+            !grid.Nearby(item.Shape.Bounds).Any(i => Validator.TooClose(item.Shape, items[i].Shape, deadline, token));
+    }
+
+    internal IEnumerable<int> Blockers(Item candidate)
+    {
+        foreach (int i in grid.Nearby(candidate.Shape.Bounds))
+        {
+            stats.CollisionChecks++;
+            if (Validator.TooClose(candidate.Shape, items[i].Shape, deadline, token)) yield return i;
+        }
+    }
+
+    internal void Add(Item item)
+    {
+        grid.Add(item.Shape.Bounds, items.Count);
+        items.Add(item);
+        usedRight = Math.Max(usedRight, item.Shape.Bounds.Right);
     }
 }

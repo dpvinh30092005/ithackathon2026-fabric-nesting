@@ -7,7 +7,7 @@ internal sealed class Construction
 {
     private readonly Problem problem;
     private readonly Output output;
-    private readonly Deadline deadline;
+    private Deadline deadline;
     private readonly CancellationToken token;
     private readonly Stopwatch watch;
     private readonly Rotation[][] rotations;
@@ -16,6 +16,9 @@ internal sealed class Construction
     private readonly double[] perimeters;
     private readonly double[] longSides;
     private readonly Nfp cache = new();
+    internal Nfp Cache => cache;
+    internal IReadOnlyList<Rotation> Rotations(int type) => Array.AsReadOnly(rotations[type]);
+    public double TimeBest => timeBest;
     private readonly object publication = new();
     private readonly WorkStats[] work;
     private readonly int seed;
@@ -199,11 +202,18 @@ internal sealed class Construction
         return Math.Min(target - 1, (int)(packedArea / problem.SetArea));
     }
 
-    public void Run(bool safeOnly = false)
+    internal void Repeat(Deadline end)
+    {
+        deadline = end;
+        for (int pass = 1; end.Remaining > TimeSpan.FromMilliseconds(300) && output.Count != problem.UpperBound && !token.IsCancellationRequested; pass++)
+            Run(pass: pass);
+    }
+
+    public void Run(bool safeOnly = false, int pass = 0)
     {
         try
         {
-            Safe();
+            if (pass == 0) Safe();
             if (safeOnly || output.Count == problem.UpperBound) return;
             int next = -1;
             int[] schedule = [0, 6, 5, 8, 4, 7, 2, 9, 1, 3];
@@ -215,10 +225,11 @@ internal sealed class Construction
                     {
                         deadline.Check(token);
                         if (output.Count == problem.UpperBound) break;
-                        int variant = schedule[(job + (int)((uint)(seed - 1) % (uint)schedule.Length)) % schedule.Length];
+                        int variant = schedule[(job + pass + (int)((uint)(seed - 1) % (uint)schedule.Length)) % schedule.Length];
                         double nominal = problem.Sheet.Right * problem.Sheet.Top / problem.SetArea;
                         // The target grows from an achieved result even on tiny-piece inputs.
-                        int target = (int)Math.Clamp(Math.Min(Math.Round(nominal * 0.77), Math.Max(32.0, 2.0 * output.Count)), 1, int.MaxValue / 40 - 1);
+                        double fraction = pass == 0 ? 0.77 : 0.70 + 0.025 * (pass % 8);
+                        int target = (int)Math.Clamp(Math.Min(Math.Round(nominal * fraction), Math.Max(32.0, 2.0 * output.Count)), 1, int.MaxValue / 40 - 1);
                         target = Math.Max(target, output.Count + 1);
                         if (output.Count == 0) target = 1;
                         var tried = new HashSet<int>();
