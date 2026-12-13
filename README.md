@@ -83,3 +83,9 @@ JSON. Runs are stored in `runs/ui/`. Spec: `docs/UI.md`; design tokens: `design/
 
 - Clipper2 (Boost Software License) and nlohmann/json (MIT), vendored in `solver/third_party/` — see [THIRD_PARTY.md](THIRD_PARTY.md). The placement algorithm is our own; no nesting engine is used.
 - AI coding assistants were used and are declared in [docs/AI_USAGE.md](docs/AI_USAGE.md).
+
+## Presentation and algorithm evidence
+
+Open [docs/presentation/index.html](docs/presentation/index.html) in a browser (offline, no server). It contains the full result table, favorable and unfavorable layout examples, and links to CSV, metadata, checker reports and code patches. Speaker notes and exact demo commands: [docs/presentation/GUIDE.md](docs/presentation/GUIDE.md).
+
+The live app remains `python tools/ui/server.py --open` at http://127.0.0.1:8765. Research A/B runs are not UI jobs, and the UI currently does not enable the experimental `contactMoves` flag. The new algorithmic neighborhood is default-off: benchmark has **not** confirmed stable superiority over the inherited baseline.

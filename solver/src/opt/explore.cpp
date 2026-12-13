@@ -61,6 +61,11 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
     ExploreStats& S = st ? *st : local;
     const double L = s.problem().L;
     Searcher srch(s, P, rng);
+    // cRot: a second searcher with rotation steps in the coordinate descent, used only while compressing
+    Params Prot = P;
+    Prot.freeRot = true;
+    std::optional<Searcher> srchRot;
+    if (P.cRot && hooks.compressRatio) srchRot.emplace(s, Prot, rng);
     s.load(start, 3.0 * L);
     if (s.pairCount() > 0) {
         // Not expected for BLF layouts; make the start feasible inside the strip first.
@@ -101,8 +106,21 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
                 s.restore(bestFeas);   // not expected: keep our own layout
             }
         }
+        // Compression phase (sparrow Alg. 13): small, decaying shrink ratio cr from the best feasible layout.
+        const double cr = hooks.compressRatio ? hooks.compressRatio() : 0.0;
+        const bool comp = cr > 0.0;
+        if (comp && P.cNoDisrupt) contFails = 0;   // never continue from an infeasible state while compressing
         double ltry;
-        if (contFails > 0) {
+        if (comp && contFails == 0) {
+            ltry = std::max(L, lbest * (1.0 - cr));
+            s.restore(bestFeas);
+            if (P.shrinkMode == 1) {
+                s.setLc(lbest);
+                s.shrinkAt(rng.uni(0.0, lbest), lbest - ltry);
+            } else {
+                s.setLc(ltry);
+            }
+        } else if (contFails > 0) {
             // failMode 1 (sparrow-style): keep the best infeasible state of the failed attempt at the
             // same length, disrupt it and separate again instead of falling back to bestFeas.
             ltry = lcont;
@@ -121,20 +139,21 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
         const int nMax = ltry <= L ? P.nMaxFinal : P.nMaxExplore;
         const long long it0 = S.sep.iters, mv0 = S.sep.moves, ev0 = s.evals;
         const auto tc = Clock::now();
-        const SepResult res = srch.separate(nMax, ctl, &S.sep);
+        Searcher& sr = (comp && srchRot) ? *srchRot : srch;
+        const SepResult res = sr.separate(nMax, ctl, &S.sep);
         if (hooks.debug >= 0)
             std::fprintf(stderr, "dbg w%d sep ltry=%.1f (lbest %.1f r=%.4f cont=%d) -> %s in %.3f s, %lld iters, %lld moves, %lld evals, pairs=%lld z=%.4g\n",
-                         hooks.debug, ltry, lbest, r, contFails,
+                         hooks.debug, ltry, lbest, comp ? cr : r, contFails,
                          res == SepResult::Feasible ? "OK" : res == SepResult::Stopped ? "stop" : "fail",
                          std::chrono::duration<double>(Clock::now() - tc).count(), S.sep.iters - it0, S.sep.moves - mv0,
                          s.evals - ev0, s.pairCount(), s.overlap());
         if (res == SepResult::Feasible) {
             s.poses(bestFeas);
             lbest = s.usedLength();
-            r = std::min(P.rMax, 1.5 * r);
+            if (!comp) r = std::min(P.rMax, 1.5 * r);   // compression follows its own schedule
             fails = 0;
             contFails = 0;
-            ++S.shrinkOk;
+            ++(comp ? S.compressOk : S.shrinkOk);
             if (hooks.onFeasible) hooks.onFeasible(s, lbest);
             continue;
         }
@@ -142,6 +161,12 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
             if (ctl.stop()) return std::nullopt;
             contFails = 0;   // preempted (share mode): adopt the better layout at the top of the loop
             continue;
+        }
+        if (comp) {
+            ++S.compressFail;
+            // cNoDisrupt: no disrupt, no r change; the next attempt restores bestFeas and retries with
+            // the (by then smaller) scheduled ratio.
+            if (P.cNoDisrupt) continue;
         }
         ++S.shrinkFail;
         if (P.failMode == 1) {
@@ -194,6 +219,9 @@ struct Shared {
     // restartStall (study prototype, ALGO §14): epoch counter; every worker restarts when it changes
     std::atomic<int> epoch{0};
     std::atomic<long long> epochStartNs{0};
+    // Params::compress (time mode): the N whose compression phase has started and when (guarded by m)
+    int compressN = -1;
+    long long compressT0Ns = 0;
 };
 
 long long nsSince(Clock::time_point t0) {
@@ -265,6 +293,45 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
                 std::fprintf(stderr, "nest: phase2 restart epoch=%d N=%d at t=%.3f\n", myEpoch + 1, N, 1e-9 * now);
         }
         return true;
+    };
+
+    // Params::compress: shrink ratio of the compression phase for N now (<= 0: not compressing).
+    // Time mode: the phase starts for N (shared latch) at the first poll where the best length has not
+    // improved by >= kProgressFrac for cStall s, or where at most compressFrac of the phase-2 time is
+    // left; the ratio decays linearly from cShrinkStart (latch) to cShrinkEnd (phase-2 deadline).
+    // Iteration mode (cfg.iters > 0, reproducible): per worker, the phase starts when at most compressFrac
+    // of the worker's GLS iteration budget is left and the ratio decays over that remainder.
+    const Params& PP = cfg.params;
+    const long long p2StartNs = nsSince(cfg.t0);
+    const bool dlFinite = cfg.dl.end != place::Deadline::Clock::time_point::max();
+    const long long p2EndNs = dlFinite ? std::chrono::duration_cast<std::chrono::nanoseconds>(cfg.dl.end - cfg.t0).count() : 0;
+    auto lerpRatio = [&](double f) {
+        f = std::min(1.0, std::max(0.0, f));
+        return PP.cShrinkStart + (PP.cShrinkEnd - PP.cShrinkStart) * f;
+    };
+    auto compressRatio = [&](int N, int k, const long long* itersLeft) -> double {
+        if (cfg.iters > 0) {
+            const double win = PP.compressFrac * static_cast<double>(cfg.iters);
+            if (!(win > 0.0) || static_cast<double>(*itersLeft) > win) return 0.0;
+            return lerpRatio(1.0 - static_cast<double>(*itersLeft) / win);
+        }
+        const long long now = nsSince(cfg.t0);
+        std::lock_guard<std::mutex> lk(sh.m);
+        if (sh.solvedN.load() + 1 != N) return 0.0;   // stale N: about to be aborted
+        if (sh.compressN != N) {
+            const bool byStall =
+                PP.cStall > 0.0 && static_cast<double>(now - sh.lastProgressNs.load()) * 1e-9 >= PP.cStall;
+            const bool byTime =
+                dlFinite && static_cast<double>(p2EndNs - now) <= PP.compressFrac * static_cast<double>(p2EndNs - p2StartNs);
+            if (!byStall && !byTime) return 0.0;
+            sh.compressN = N;
+            sh.compressT0Ns = now;
+            if (cfg.verbose)
+                std::fprintf(stderr, "nest: phase2 compression N=%d (worker %d, %s) t=%.3f\n", N, k,
+                             byStall ? "stall" : "time", 1e-9 * now);
+        }
+        if (!dlFinite || p2EndNs <= sh.compressT0Ns) return PP.cShrinkStart;
+        return lerpRatio(static_cast<double>(now - sh.compressT0Ns) / static_cast<double>(p2EndNs - sh.compressT0Ns));
     };
 
     auto worker = [&](int k) {
@@ -385,6 +452,7 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
                         myBest = len;
                         return true;
                     };
+                if (PP.compress) hooks.compressRatio = [&]() { return compressRatio(N, k, &itersLeft); };
                 std::optional<std::vector<validate::Placement>> lay = explore(st, start, cfg.params, rng, ctl, hooks, &W.ex);
                 W.evals = st.evals;
                 if (!lay) {
@@ -430,6 +498,16 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
     }
     out.tEnd = since(cfg.t0);
     out.n = sh.solvedN.load();
+    if (PP.compress && cfg.verbose) {
+        long long ok = 0, fail = 0;
+        for (const WorkerStats& w : ws) { ok += w.ex.compressOk; fail += w.ex.compressFail; }
+        std::fprintf(stderr, "nest: phase2 compression shrinks ok=%lld failed=%lld\n", ok, fail);
+    }
+    if (PP.contactMoves && cfg.verbose) {
+        long long trials = 0, wins = 0;
+        for (const WorkerStats& w : ws) { trials += w.ex.sep.contactTrials; wins += w.ex.sep.contactWins; }
+        std::fprintf(stderr, "nest: contact_moves trials=%lld incumbent_improvements=%lld\n", trials, wins);
+    }
     for (const WorkerStats& w : ws) {
         out.evals += w.evals;
         out.iters += w.ex.sep.iters;

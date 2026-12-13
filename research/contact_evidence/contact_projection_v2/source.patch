@@ -1,0 +1,969 @@
+diff --git a/docs/AI_USAGE.md b/docs/AI_USAGE.md
+index 6a0be89..76627e3 100644
+--- a/docs/AI_USAGE.md
++++ b/docs/AI_USAGE.md
+@@ -6,3 +6,7 @@
+ | 2026-12-08 | Claude Code (Claude Opus 5.5, subagents) | solver C++ (geom, collide, validate, place, opt), Python tooling, docs | implementation under human-approved plan; outputs reviewed and benchmarked |
+ | 2026-12-12 | Claude Code (Claude Opus 5.5, subagents) | test bench UI (tools/ui/, docs/UI.md) | design and spec by the team with Claude; server and page written by subagents, reviewed and run on real data |
+ | 2026-12-12 | Claude Code (Claude Opus 5.5, subagent) | improvement study (docs/ALGO.md §14, research/imp_*.py, default-off prototype knobs in solver/src/opt, main.cpp, place/portfolio.cpp) | benchmarks and analysis to rank candidate improvements; decisions left to the team |
++| 2026-12-13 | Claude Code (Claude Sonnet 5.5, orchestrating subagents) | compression phase (solver/src/opt explore/state, docs/ALGO.md §15) | read the repo, implement and A/B-test the compression phase, write ALGO §15; human reviewed the diff |
++| 2026-12-13 | Codex | docs/proposal, scripts/proposal-evidence.ps1 | read supplied BTC registration/rules files; correct proposal claims and dates; add saved-benchmark evidence summary tooling; no new performance claim |
++| 2026-12-13 | Codex | S1 proposal, verification appendix, CLI contract script | complete technical B1–B6; distinguish inherited baseline from branch additions; rebuild MSVC solver/tests, run 51936 C++ checks and 7 contract cases; no claim of nesting-score improvement |
++| 2026-12-13 | Codex | geometry-guided GLS neighborhood, research/contact_* | implement projection-based collision-escape candidates; run development A/B with independent Python checker, retain negative v1 and evaluate fallback trigger; do not claim gains before holdout confirmation |
+diff --git a/docs/ALGO.md b/docs/ALGO.md
+index 7b34005..0eb2d37 100644
+--- a/docs/ALGO.md
++++ b/docs/ALGO.md
+@@ -935,3 +935,41 @@ The gain is +4 sets out of 116 files that changed n in either direction, i.e. ru
+ (§13.2: about 5 of 50 files flip between identical runs; scaled to 1000 files the WA spread of
+ default runs is several 1e6). It is not distinguishable from noise and costs 1.2 s of phase 1,
+ so the defaults stay `--variants 16`, `startSort=0`. The prototype flags stay available (off).
++
++## 15. Compression phase (2026-12-13): implemented, default off, no measurable gain
++
++**Motivation.** Phase 2 plateaus ~2–2.5 % below its start within ~20 s and large-A_set files carry
++53 % of WA (§14.2, §14.8). research-notes §4 item 1: sparrow's compression phase (Alg. 13,
++arXiv:2509.13329).
++
++**Design.** Params `compress` (0/1, default 0), `compressFrac=0.25`, `cShrinkStart=0.0005`,
++`cShrinkEnd=0.00001`, `cNoDisrupt=1`, `cRot=0`, `cStall=10`.
++- Shrink ratio decays linearly from `cShrinkStart` to `cShrinkEnd` at the phase-2 deadline.
++- On a failed separate: restore the best feasible layout, no disrupt.
++- Starts for the current unsolved N at the first stall (`cStall` s without ≥ 0.05 % progress) or
++  when ≤ `compressFrac` of phase-2 time is left.
++- `--iters` mode is per-worker and reproducible.
++- `compress=0` is byte-identical to before (`cmp` on set_987, set_119 with `--threads 1 --iters`).
++- `setParam` now range-checks the new params.
++- Code: `solver/src/opt/explore.cpp` (`explore()`, `improve()` `compressRatio` lambda),
++  `state.hpp/cpp`, `explore.hpp`.
++
++**A/B.** 40 files (every 12th of the 501 files with A_set ≥ 0.42 M mm², list in
++`runs/ab_files.txt`), `--jobs 2 --threads 4 --time 40`, MSVC build (`build/build_msvc.bat`).
++All 100 % valid, 0 timeouts.
++
++| | total WA | sets | files better / worse / same vs c0a |
++|---|---|---|---|
++| c0a (defaults) | 8.1417e7 | 467 | — |
++| c0b (identical defaults, rerun) | 7.9345e7 | 471 | 5 / 1 / 34 |
++| c1 (`compress=1`) | 7.9280e7 | 471 | 5 / 1 / 34 |
++
++c1 vs c0b: −6.5e4 WA, 0 sets (+1 on one file, −1 on another). c1: 39/40 files entered compression
++(39 by stall, 5 later by time), 3483 shrinks ok / 344 failed.
++
++**Verdict: don't switch.** c1 is indistinguishable from run-to-run noise (c0b vs c0a already
++differs by 2.07e6 WA and +4 sets); 4 of the 5 files c1 gained also gained in c0b without
++compression. Stays default off; the flag is kept for study. Limits: 40 files, one run per config,
++MSVC binary (~143k evals/s per worker vs 206k in the §14 MinGW runs, so absolute numbers are not
++comparable), not tested at `--time 100`. A decisive test would need ≥ 300 files × repeats
++(~several hours).
+diff --git a/docs/proposal/S1.md b/docs/proposal/S1.md
+index 7d83cc6..e2b70a9 100644
+--- a/docs/proposal/S1.md
++++ b/docs/proposal/S1.md
+@@ -1,284 +1,156 @@
+-# Mẫu S1 — Thuyết minh đề tài (bản nháp phần B: Mô tả đề tài)
++# THUYẾT MINH ĐỀ TÀI THAM GIA VÒNG LOẠI IT HACKATHON 2026
+ 
+-> Bản nháp phần kỹ thuật B1–B6 để nhóm chép sang file Word của BTC. Phần A (tên nhóm, tên đề tài,
+-> nhóm trưởng, thành viên) nhóm tự điền. Chỗ `[...]` là thông tin nhóm điền; chỗ
+-> số liệu chạy đủ 1000 file lấy từ `docs/results.md`.
+-> Khi chuyển sang Word: xoá các dòng hướng dẫn màu đỏ và bỏ tô vàng như mẫu yêu cầu.
++## A. Thông tin chung
+ 
+-Thông tin nhóm (phần A, nhóm tự điền): Tên nhóm `[...]` · Tên đề tài (tiếng Việt / tiếng Anh) `[...]`
+-· Nhóm trưởng `[...]` · Thành viên `[...]`.
++**Tên đề tài tiếng Việt:** Bộ giải giác sơ đồ cắt vải có kiểm chứng: kết hợp NFP–BLF và tìm kiếm cục bộ để tối đa số bộ rập hoàn chỉnh.
+ 
+----
++**Tên đề tài tiếng Anh:** Verifiable Fabric Nesting: Combining NFP–BLF and Guided Local Search to Maximize Complete Garment Sets.
++
++**Tên nhóm:** [Nhóm điền]. **Nhóm trưởng:** [Nhóm điền]. **Thành viên:** [Nhóm điền theo mẫu BTC]. Thông tin cá nhân, chữ ký và đơn vị công tác/học tập được điền trực tiếp trong hồ sơ đăng ký, không đưa lên kho mã công khai.
+ 
+ ## B1. Tổng quan tình hình nghiên cứu trong, ngoài nước
+ 
+-**Bài toán.** Giác sơ đồ (marker making) trong ngành may là bài toán xếp các mảnh rập đa giác bất quy
+-tắc lên một tấm vải hình chữ nhật sao cho phần vải thừa ít nhất. Trong đề vòng loại, tấm vải
+-6000 × 1500 mm, mỗi "bộ" gồm 9–40 mảnh (đa giác lõm, có thể có hình tròn); cần xếp được nhiều bộ
+-hoàn chỉnh nhất, mảnh được xoay góc bất kỳ nhưng không lật, mọi cặp mảnh cách nhau ≥ 1 mm (khe cắt).
+-Chỉ một vi phạm là cả lời giải bị tính 0 bộ. Về mặt học thuật đây là bài toán *irregular packing /
+-nesting 2D*, thuộc lớp NP-khó.
+-
+-**Thế giới — những gì đã giải quyết được.**
+-
+-- *Hình học va chạm.* No-fit polygon (NFP) mô tả chính xác tập vị trí mà hai mảnh chạm nhau; cách
+-  dựng NFP bền vững cho đa giác lõm đã được giải quyết [3], [4]. Tổng quan về hình học bài toán
+-  nesting có ở [2].
+-- *Thuật toán xếp dựng (constructive).* Bottom-left-fill (BLF) đặt từng mảnh vào vị trí thấp-trái
+-  nhất còn trống; nhanh, ổn định, là nền của nhiều phần mềm giác sơ đồ [3].
+-- *Tìm kiếm cục bộ cho phép chồng lấn rồi gỡ dần.* Thay vì chỉ xét lời giải hợp lệ, các phương pháp
+-  mạnh nhất hiện nay cho mảnh chồng lấn tạm thời rồi giảm diện tích chồng lấn bằng tìm kiếm cục bộ có
+-  hướng dẫn (guided local search, GLS) [5], [6], [7]. Gần đây nhất, nhóm KU Leuven công bố mã nguồn
+-  mở sparrow và thư viện va chạm jagua-rs [8], [9], đạt kết quả tốt nhất đã biết trên các bộ dữ liệu
+-  chuẩn, ví dụ ≈ 91,7 % mật độ trên bộ rập quần TROUSERS (64 mảnh, 20 phút, không có khe cắt).
+-
+-**Trong nước.** Các doanh nghiệp may phần lớn dùng phần mềm CAD thương mại nhập khẩu có mô-đun giác
+-sơ đồ tự động; thuật toán bên trong là bí mật thương mại. `[Nhóm bổ sung 1–2 nguồn trong nước nếu
+-có: luận văn, bài báo, khảo sát doanh nghiệp — không có nguồn thì giữ câu ở mức chung như trên.]`
+-
+-**Những vấn đề còn tồn tại** (đúng với đề bài này):
+-
+-1. Các nghiên cứu chuẩn thường **không có khe cắt** hoặc xử lý khe cắt bằng xấp xỉ; ở đây khe 1 mm
+-   là ràng buộc cứng và sai một cặp là mất toàn bộ điểm. Cần cách bảo đảm khe cắt *có chứng minh*,
+-   không chỉ "thường đúng".
+-2. Bộ dữ liệu chuẩn có 20–100 mảnh và cho phép chạy hàng chục phút; đề này có **180–1428 mảnh** trên
+-   một tấm (số liệu 1000 file huấn luyện) và chỉ **2 phút** mỗi bộ test.
+-3. Mục tiêu là **số bộ hoàn chỉnh** chứ không phải chiều dài tấm vải nhỏ nhất, nên các thuật toán
+-   tối ưu chiều dài phải được biến đổi lại.
+-4. Phần mềm thương mại đóng mã nên không kiểm chứng hay mở rộng được; phần mềm mã nguồn mở mạnh nhất
+-   (sparrow) viết cho bài toán khác (không khe cắt, tối thiểu chiều dài).
++Giác sơ đồ cắt vải là bài toán bố trí các mảnh rập trên tấm vải sao cho giảm phần vật liệu không sử dụng. Trong đề vòng loại [1], nhóm giải bài toán trên tấm 6000 × 1500 mm: mỗi bộ rập có nhiều loại mảnh và số lượng tương ứng; cho phép xoay và tịnh tiến, không cho phép lật; các mảnh phải nằm trong tấm và cách nhau ít nhất 1 mm. Chỉ những bộ đầy đủ mới được tính. Với diện tích một bộ là A_bộ, mục tiêu là tối đa n, tương đương tối thiểu diện tích vải thừa WA = 6000 × 1500 − n × A_bộ. Một lời giải vi phạm ràng buộc có thể mất toàn bộ điểm của test đó.
++
++Bài toán thuộc nhóm xếp hình bất quy tắc hai chiều. Bennell và Oliveira [2] hệ thống hoá các phương pháp hình học cho nesting. No-fit polygon (NFP) biểu diễn miền cấm của vị trí tương đối giữa hai mảnh tại các góc xoay cố định; bottom-left-fill (BLF) dùng miền cấm này để đặt từng mảnh vào vị trí còn trống theo một tiêu chí ưu tiên. Burke và cộng sự [3], [4] trình bày heuristic BLF và kỹ thuật dựng NFP cho đa giác bất quy tắc. Đây là cơ sở phù hợp để nhanh chóng tạo lời giải ban đầu.
++
++Một hướng khác cho phép chồng lấn trong trạng thái tìm kiếm rồi giảm chồng lấn bằng tìm kiếm cục bộ. Guided local search (GLS) điều chỉnh trọng số phạt để hạn chế việc quay lại các xung đột dai dẳng [5]. Umetani và cộng sự [6] áp dụng hướng này cho irregular strip packing; sparrow [7] kết hợp tìm kiếm và co dải trong một triển khai mở. jagua-rs [8] cung cấp cách tổ chức hình học va chạm, trong đó các hình tròn nội tiếp hỗ trợ truy vấn nhanh. Nhóm tham khảo nguyên lý của các công trình này và hiện thực lại các thành phần cần thiết bằng C++; không tuyên bố phát minh các thuật toán nền.
++
++Trong phạm vi nghiên cứu hiện tại, nhóm chưa có khảo sát định lượng riêng về giải pháp trong nước hoặc hiệu quả sử dụng tại doanh nghiệp. Vì vậy đề tài không đưa ra kết luận về thị phần, ưu thế so với phần mềm thương mại hay mức tiết kiệm kinh tế thực tế. Giá trị ứng dụng được xem là mục tiêu cần đánh giá thêm sau thử nghiệm trên dữ liệu cuộc thi.
++
++Các vấn đề cần giải quyết trong đề này gồm: bảo đảm khe cắt cứng dù hình học dùng số thực; tối ưu theo bộ hoàn chỉnh thay vì từng mảnh; phân bổ ngân sách dưới 120 giây/test; và đưa ra kết quả có thể kiểm tra lại. Số liệu tập huấn luyện không thay thế đánh giá trên test ẩn. Kết quả trên benchmark học thuật khác luật khe cắt hoặc thời gian cũng không dùng để so sánh trực tiếp với điểm cuộc thi.
+ 
+ ## B2. Ý tưởng khoa học, tính cấp thiết và tính mới
+ 
+-**Ý tưởng chính.** Tách bài toán thành hai lớp độc lập:
+-
+-1. **Lớp an toàn hình học — bảo đảm khe cắt bằng phép phình (offset).** Mỗi mảnh được phình ra 0,5 mm
+-   cộng một biên an toàn nhỏ. Nếu hai bản phình không chồng nhau thì hai mảnh thật cách nhau ≥ 1 mm.
+-   Điểm mấu chốt: bản phình luôn là **tập bao ngoài** (superset) của phép phình chính xác — góc lồi
+-   được cắt bằng đường gấp khúc *ngoại tiếp* cung tròn, không bao giờ nội tiếp — và mọi phép rút gọn
+-   đỉnh sau đó chỉ được *thêm* diện tích. Nhờ vậy thuật toán tìm kiếm có thể chạy nhanh trên hình đã
+-   rút gọn (trung bình 41 → 14 đỉnh) mà vẫn không thể sinh ra khe < 1 mm.
+-2. **Lớp tối ưu — xếp dựng nhanh rồi cải thiện có hướng dẫn.**
+-   - Giai đoạn 1: **danh mục (portfolio) 16 biến thể BLF dựa trên NFP**, chạy song song, giữ kết quả
+-     tốt nhất. Các biến thể khác nhau ở tập góc xoay, thứ tự mảnh và tiêu chí chọn vị trí.
+-   - Giai đoạn 2: thử xếp thêm một bộ: nối bộ mới vào cuối dải, rồi **co dần chiều dài dải** về
+-     6000 mm; mỗi lần co, mảnh bị chồng lấn được gỡ bằng **GLS tối thiểu hoá chồng lấn** (phỏng theo
+-     sparrow [8]). Co được về 6000 mm là có thêm một bộ; lặp lại với bộ tiếp theo.
+-3. **Bộ kiểm tra chặt hơn đề.** Trước khi ghi kết quả, một validator độc lập kiểm tra lại trên hình
+-   gốc với khe ≥ 1,0001 mm (chặt hơn ngưỡng 1 − 10⁻⁶ của checker). Nếu có vi phạm, chương trình
+-   **bỏ bớt bộ vi phạm** thay vì nộp lời giải sai: chấp nhận ít hơn một bộ còn hơn bị tính 0.
+-
+-**Tính mới so với các công trình đã nêu.**
+-
+-- Đưa khe cắt cứng vào khung GLS/strip-shrink bằng lớp offset có bảo đảm superset, kèm validator
+-  độc lập — tính hợp lệ được bảo đảm bởi cấu trúc, không phụ thuộc tinh chỉnh tham số.
+-- Biến bài toán "tối đa số bộ" thành chuỗi bài toán khả thi "N bộ có vừa 6000 mm không", dùng lại
+-  được các kỹ thuật tối thiểu chiều dài; các bộ chỉ là nhãn gán sau cùng nên mọi mảnh của N bộ được
+-  xếp chung, tận dụng khe hở giữa các bộ.
+-- Thiết kế cho quy mô và thời gian của đề: rút gọn hình có bảo đảm, NFP lưu đệm dùng chung giữa các
+-  luồng, tìm kiếm cục bộ chỉ dùng truy vấn lân cận trên lưới nên chi phí mỗi bước không tăng theo số
+-  mảnh (khoảng 200 nghìn lượt đánh giá vị trí mỗi giây mỗi luồng).
+-
+-**Tính cấp thiết và lợi ích.** Vải chiếm phần lớn giá thành sản phẩm may; mỗi điểm phần trăm vải tiết
+-kiệm được trên sơ đồ là tiết kiệm trực tiếp, và ít vải thừa hơn cũng là ít rác thải dệt may hơn. Một
+-bộ giải mã nguồn mở, kiểm chứng được tính hợp lệ, chạy trong vài chục giây trên máy tính thường, giúp
+-doanh nghiệp nhỏ và cơ sở đào tạo tiếp cận bài toán mà không phụ thuộc phần mềm đóng; với nhóm, đây
+-là nền để phát triển tiếp ở vòng chung kết.
++### B2.1 Cách tiếp cận
++
++Nhóm đề xuất kiến trúc hai giai đoạn, tách **tìm kiếm bố cục** khỏi **xác nhận tính hợp lệ**:
++
++1. **Tiền xử lý hình học.** Chuẩn hoá đa giác và xây hình tìm kiếm từ phép offset ra ngoài với khoảng phình danh định 0,501 mm mỗi mảnh. Rút gọn hình theo hướng chỉ thêm diện tích để giảm chi phí truy vấn. Hình tròn được xấp xỉ bằng đa giác ngoại tiếp trong tìm kiếm, nhưng được kiểm tra theo hình tròn gốc khi xác nhận đầu ra.
++2. **Dựng nhanh bằng portfolio NFP–BLF.** Chạy 16 biến thể khác nhau về thứ tự mảnh, chính sách góc xoay và tiêu chí vị trí; dùng bộ nhớ đệm NFP chung. Giữ lời giải hợp lệ tốt nhất và các bố cục dải có ích cho giai đoạn sau.
++3. **Thử thêm bộ bằng co dải và GLS.** Với N = n + 1, ưu tiên bố cục N bộ đã lưu từ giai đoạn 1; nếu không có thì nối thêm bộ vào bố cục đang giữ. Co chiều dài dải về 6000 mm và dùng tìm kiếm vị trí cùng GLS để gỡ chồng lấn. Nhiều luồng tìm kiếm độc lập, có cơ chế chia sẻ bố cục tốt. Thành công thì thử N tiếp theo.
++4. **Cổng xác nhận đầu ra.** Kiểm tra trên hình gốc: chuyển động cứng, biên tấm, khe cắt và đủ bộ. Ứng viên phase 2 không hợp lệ không được thay thế lời giải đang giữ. Cơ chế thời gian giữ lại kết quả đã ghi thay vì chờ đến cuối mới tạo đầu ra.
++
++Đề cho phép xoay liên tục, nhưng cấu hình mặc định không duyệt mọi góc: portfolio dùng tập góc ứng viên hữu hạn. Bước xoay mịn trong tìm kiếm là lựa chọn thử nghiệm, không phải bằng chứng đã tìm được góc tối ưu toàn cục.
++
++### B2.2 Lập luận về khe cắt và giới hạn chứng minh
++
++Gọi P_i là miền kín của mảnh gốc, B_d là đĩa bán kính d, Q_i là hình dùng trong tìm kiếm. Nếu Q_i chứa P_i ⊕ B_d và nội thất Q_i, Q_j không giao nhau thì khoảng cách giữa P_i và P_j ít nhất 2d. Thật vậy, nếu khoảng cách nhỏ hơn 2d, một điểm ở giữa hai điểm gần nhất sẽ nằm trong cả hai miền phình, trái với giả thiết không giao nội thất. Với d = 0,501 mm, biên hình học lý tưởng là 1,002 mm.
++
++Lập luận trên **có điều kiện**, không chứng minh chương trình không có lỗi. Phép offset, rút gọn, xấp xỉ hình tròn, làm tròn và phép kiểm tra va chạm phải thoả các giả thiết. Vì vậy chương trình vẫn xác nhận trên hình gốc với ngưỡng khe 1,0001 mm; đầu ra dùng đỉnh tính từ phép xoay–dời hình gốc, in 12 chữ số thập phân. Kiểm thử thực thi bổ sung các ca gần ngưỡng, chồng lấn, thiếu bộ, biến dạng và ra ngoài tấm. Những ca hữu hạn này là bằng chứng kiểm thử, không phải chứng minh hình thức cho mọi đầu vào.
++
++### B2.3 Đóng góp và tính khác biệt
++
++Đóng góp của đề tài là **tích hợp cho luật bài thi**: chuỗi bài toán khả thi N bộ, mô hình khe cắt, portfolio dựng nhanh, GLS cải thiện và cổng xác nhận. Khác biệt nằm ở tổ chức triển khai và phương pháp kiểm chứng, không phải một họ thuật toán nền mới.
++
++Phần phát triển bổ sung trên nhánh nghiên cứu gồm pha compression có lịch co nhỏ dần, phép đo đối chứng với baseline chạy lặp, và bộ kiểm tra hợp đồng đầu ra có lưu báo cáo/dấu SHA-256. Compression hiện chưa có bằng chứng tăng điểm và giữ tắt mặc định. Các thành phần NFP–BLF, GLS, validator và ngân sách mặc định 100 giây được kế thừa từ phiên bản nền của kho mã; không được trình bày như đóng góp mới của riêng nhánh này.
++
++Lợi ích kỳ vọng là một bộ giải minh bạch, có thể kiểm tra, dùng được cho thử nghiệm thuật toán và minh hoạ đào tạo. Việc triển khai thực tế cần đánh giá thêm hướng sợi, sai số máy cắt, tính chất vật liệu và dữ liệu sản xuất; các yếu tố đó nằm ngoài kết quả hiện tại.
+ 
+ ## B3. Kết quả nghiên cứu sơ khởi
+ 
+-Nhóm đã hoàn thành một bộ giải chạy được và bộ công cụ đánh giá. Toàn bộ mã và số liệu nằm trong kho
+-mã của nhóm https://github.com/dpvinh30092005/ithackathon2026-fabric-nesting.
++### B3.1 Kết quả nền trên tập huấn luyện
++
++Kho mã đã có bộ giải C++17, checker Python, benchmark và công cụ trực quan. Báo cáo lưu tại `docs/results.md` ghi kết quả 1000 file, máy Ryzen 7 4800H, Windows 11, MinGW -O2; 4 tiến trình, mỗi tiến trình 4 luồng, ngân sách solver thời điểm đó 60 giây:
+ 
+-**1. Phân tích dữ liệu (1000 file huấn luyện).** Mỗi bộ 9–40 mảnh, 6–16 loại mảnh, 4–96 đỉnh mỗi
+-mảnh (đề ghi 52–75 nên bộ giải chấp nhận 3–256), mọi đa giác đơn và ngược chiều kim đồng hồ.
+-Cận trên theo diện tích ⌊L·W / A_bộ⌋ từ 6 đến 44 bộ (trung vị 21). Nhóm dùng thêm cận trên có tính
+-khe cắt (`ub_gap`, diện tích mảnh đã phình 0,5 mm) làm mốc so sánh; phép phình tốn trung bình 1,6 %
+-diện tích bộ.
++| Chỉ số | Chỉ phase 1 | Phase 1 + phase 2 |
++|---|---:|---:|
++| File hợp lệ theo checker trong báo cáo | 1000/1000 | 1000/1000 |
++| Số bộ trung bình | 17,871 | 18,374 |
++| Dùng vải trung bình | 76,84 % | 79,21 % |
++| Tổng WA (mm², làm tròn theo báo cáo) | 2,08448 × 10⁹ | 1,87142 × 10⁹ |
++| Thời gian trung bình / tối đa | 5,11 / 12,50 s | 57,56 / 57,73 s |
++| Timeout | 0 | 0 |
+ 
+-**2. Thử nghiệm chọn thuật toán (nguyên mẫu Python).** Trên 32 file: BLF một biến thể đạt
+-n/ub_gap = 0,790, danh mục 6 biến thể 0,800 (dùng vải 76,4 %). Cho thuật toán tham lam nhiều góc xoay
+-hơn lại *kém hơn* (0,737), nên mỗi biến thể chỉ dùng ≤ 4 góc. Nguyên mẫu GLS (9 bài, 900 s) tăng mật
+-độ 2,1–19,4 điểm phần trăm so với BLF, không vi phạm khe cắt nào. Rút gọn hình với ngân sách 0,25 %
+-diện tích làm phép kiểm tra va chạm nhanh 3,2 lần và dựng NFP nhanh 17 lần.
++Theo cùng báo cáo, phase 2 tăng kết quả ở 468 file, không giảm ở file nào, tổng cộng thêm 503 bộ. Đây là **kết quả lịch sử của phiên bản nền**, không phải thành tích của pha compression hay phép đo mới trên HEAD hiện tại. Mã commit `022afa6` ghi trong báo cáo không tra được trong lịch sử hiện tại; do đó khả năng truy nguyên bản build cũ chưa hoàn chỉnh. Nhóm phải phục hồi nguồn gốc hoặc đo lại trước khi tuyên bố tái lập được toàn bộ kết quả. Mặc định hiện tại là 100 giây và chưa được chứng minh bằng bảng 60 giây này.
+ 
+-**3. Bộ giải C++ (kết quả chính, 100 file ngẫu nhiên, cấu hình mặc định 60 s).**
++Chỉ số n/ub_gap trong tài liệu cũ được giữ làm tham chiếu lịch sử, không dùng làm chứng nhận tối ưu. Mục tiêu chính của đánh giá là WA, tính hợp lệ và thời gian. Đặc biệt cách tính cận có khe trong công cụ Python và solver C++ không hoàn toàn giống nhau, nên không đồng nhất các tỉ số này thành một chứng minh.
+ 
+-| Chỉ số | Chỉ giai đoạn 1 (BLF) | Giai đoạn 1 + 2 (BLF + GLS) |
+-|---|---|---|
+-| Lời giải hợp lệ theo checker | 100 % | 100 % |
+-| Số bộ trung bình n | 17,51 | **18,06** |
+-| n / ub_gap trung bình | 0,802 | **0,830** |
+-| File được thêm ≥ 1 bộ | — | 51 / 100 (47 file +1, 4 file +2), không file nào mất bộ |
+-| Thời gian chạy tối đa | 2,7 s | 58,2 s |
++### B3.2 Thử nghiệm compression trên nhánh bổ sung
+ 
+-**Kết quả trên toàn bộ 1000 file huấn luyện** (`docs/results.md`, máy 8 nhân/16 luồng, 4 file chạy
+-song song, mỗi file 4 luồng):
++Compression dùng bước co giảm tuyến tính từ 0,05 % xuống 0,001 %; khi thất bại có thể quay lại bố cục khả thi tốt nhất thay vì phá bố cục. Ba lượt đã lưu trên cùng mẫu 40 file có diện tích bộ lớn, 40 giây/file, MSVC, 2 tiến trình × 4 luồng:
+ 
+-| Chỉ số | Chỉ giai đoạn 1 | Giai đoạn 1 + 2 (mặc định) |
+-|---|---|---|
+-| Lời giải hợp lệ theo checker | 1000 / 1000 | **1000 / 1000** |
+-| Số bộ trung bình n | 17,87 | **18,37** |
+-| n / ub_gap trung bình | 0,802 | **0,826** |
+-| Tỉ lệ dùng vải trung bình | 76,8 % | **79,2 %** |
+-| Thời gian trung bình / tối đa | 5,1 s / 12,5 s | 57,6 s / 57,7 s |
++| Lượt | Tổng WA (mm²) | Tổng số bộ | Hợp lệ | Timeout |
++|---|---:|---:|---:|---:|
++| Baseline A | 81.416.815,190 | 467 | 40/40 | 0 |
++| Baseline B, cấu hình giống A | 79.345.381,028 | 471 | 40/40 | 0 |
++| Bật compression | 79.280.339,301 | 471 | 40/40 | 0 |
+ 
+-Giai đoạn 2 thêm bộ ở 468 / 1000 file (437 file +1, 31 file +2 trở lên), tổng cộng +503 bộ, không file
+-nào mất bộ; lần thêm đầu tiên đến sau 5,5 s (trung vị). 840 / 1000 file đạt n/ub_gap ≥ 0,80, file yếu
+-nhất đạt 0,714 (bộ rất lớn, chỉ 5 bộ/tấm).
++Chênh WA giữa hai baseline khoảng 2,071 triệu mm²; compression chỉ hơn baseline B khoảng 65 nghìn mm² và không tăng tổng số bộ. Với một lượt candidate và hai baseline, chưa có cơ sở kết luận cải thiện có ý nghĩa thống kê. Mẫu thiên về bộ lớn cũng không đại diện toàn bộ test ẩn. Vì vậy giữ `compress=0`, không dùng kết quả này để tuyên bố vượt phiên bản nền.
+ 
+-**4. Kỹ thuật kiểm chứng.**
++Bảng được tổng hợp lại từ CSV/meta đã lưu bằng `scripts/proposal-evidence.ps1`; `docs/proposal/evidence.md` lưu cấu hình và SHA-256 đầu vào. Việc tổng hợp không đồng nghĩa chạy lại checker và không xác định được binary lịch sử chỉ từ tên đường dẫn.
+ 
+-- `tools/checker.py` tái hiện checker của đề (khớp phép xoay + dời, sai số 10⁻⁶ mm, khoảng cách
+-  chính xác mọi cặp, đủ bộ), có bộ kiểm thử gồm ví dụ trong đề và các ca lỗi tự dựng.
+-- Validator C++ được đối chiếu với checker Python trên ≥ 200 bố cục ngẫu nhiên, kể cả cặp mảnh cách
+-  0,999 / 1,0 / 1,001 mm, mảnh lồng trong chỗ lõm, mảnh chạm mép vải.
+-- Tái lập: cùng `--seed`, `--threads 1` và ngân sách số vòng lặp cho file kết quả giống hệt từng byte.
++### B3.3 Bằng chứng thực thi cho ràng buộc đầu ra
+ 
+-Hình minh hoạ một sơ đồ: `docs/img/full1000_median_set_000279.svg` (file có n/ub_gap ở mức trung vị, vẽ bằng `tools/viz.py`).
++Bổ sung `scripts/proposal-contract.ps1` để tự tạo các ca có kết quả mong đợi, gọi `nest --validate`, đối chiếu cả mã thoát, cờ hợp lệ và số bộ. Các ca gồm: khe 1,001 mm được nhận; khe 0,999 mm bị loại; chồng lấn bị loại; thiếu một mảnh trong bộ bị loại; biến dạng không phải chuyển động cứng bị loại; ra ngoài tấm bị loại. Thêm một lần giải thực với ngân sách 2 giây, một luồng, seed 7, yêu cầu tìm ít nhất một bộ đầy đủ và kiểm tra lại đầu ra.
++
++Báo cáo kiểm tra ghi SHA-256 binary, trạng thái working tree, revision, đầu vào/đầu ra và các kết quả. Đây là kiểm thử hợp đồng bằng validator C++ trên ca kiểm soát, chưa phải đối chiếu độc lập với checker Python, chưa phải chứng minh tổng quát hay benchmark hiệu năng. Build MSVC mới từ working tree hiện tại đạt 51.936 kiểm tra C++ và 7/7 ca hợp đồng; log, hash và giới hạn được ghi tại `docs/proposal/verification.md`, kết quả máy đọc tại `docs/proposal/contract-results.json`. Các test C++ phần lớn được kế thừa từ bản nền; việc chạy lại không biến chúng thành tính năng mới của nhánh.
+ 
+ ## B4. Tài liệu tham khảo
+ 
+-1. Đề thi và Thể lệ IT Hackathon 2026, Ban Tổ chức, 2026.
+-2. J. A. Bennell, J. F. Oliveira. *The geometry of nesting problems: a tutorial.* European Journal of
+-   Operational Research 184(2):397–415, 2008.
+-3. E. K. Burke, R. S. R. Hellier, G. Kendall, G. Whitwell. *A new bottom-left-fill heuristic algorithm
+-   for the two-dimensional irregular packing problem.* Operations Research 54(3):587–601, 2006.
+-4. E. K. Burke, R. S. R. Hellier, G. Kendall, G. Whitwell. *Complete and robust no-fit polygon
+-   generation for the irregular stock cutting problem.* European Journal of Operational Research
+-   179(1):27–49, 2007.
+-5. C. Voudouris, E. Tsang. *Guided local search and its application to the traveling salesman
+-   problem.* European Journal of Operational Research 113(2):469–499, 1999.
+-6. J. Egeblad, B. K. Nielsen, A. Odgaard. *Fast neighborhood search for two- and three-dimensional
+-   nesting problems.* European Journal of Operational Research 183(3):1249–1266, 2007.
+-7. S. Umetani, M. Yagiura, S. Imahori, T. Imamichi, K. Nonobe, T. Ibaraki. *Solving the irregular
+-   strip packing problem via guided local search for overlap minimization.* International
+-   Transactions in Operational Research 16(6):661–683, 2009.
+-8. J. Gardeyn, G. Vanden Berghe, T. Wauters. *An open-source heuristic to reboot 2D nesting research*
+-   (sparrow). arXiv:2509.13329, 2025.
+-9. J. Gardeyn, G. Vanden Berghe, T. Wauters. *Decoupling geometry from optimization in 2D irregular
+-   cutting and packing problems: an open-source collision detection engine* (jagua-rs).
+-   arXiv:2508.08341, 2025.
+-10. I. Loshchilov, M. Schoenauer, M. Sebag. *Adaptive coordinate descent.* Proc. GECCO 2011,
+-    pp. 885–892.
+-11. V. Agafonkin. *polylabel: a fast algorithm for finding the pole of inaccessibility of a polygon.*
+-    Mapbox, 2016.
+-12. A. Johnson. *Clipper2 — polygon clipping and offsetting library*, Boost Software License.
++[1] Ban Tổ chức IT Hackathon 2026. Đề thi vòng loại, Hồ sơ đăng ký và Thể lệ cuộc thi, 2026. Bộ tài liệu: https://bit.ly/TaiLieuITHackathon2026.
++
++[2] J. A. Bennell, J. F. Oliveira. The geometry of nesting problems: a tutorial. European Journal of Operational Research 184(2), 397–415, 2008. https://doi.org/10.1016/j.ejor.2006.11.038.
++
++[3] E. K. Burke, R. S. R. Hellier, G. Kendall, G. Whitwell. A new bottom-left-fill heuristic algorithm for the two-dimensional irregular packing problem. Operations Research 54(3), 587–601, 2006. https://doi.org/10.1287/opre.1060.0293.
++
++[4] E. K. Burke, R. S. R. Hellier, G. Kendall, G. Whitwell. Complete and robust no-fit polygon generation for the irregular stock cutting problem. European Journal of Operational Research 179(1), 27–49, 2007. https://doi.org/10.1016/j.ejor.2006.03.011.
++
++[5] C. Voudouris, E. Tsang. Guided local search and its application to the traveling salesman problem. European Journal of Operational Research 113(2), 469–499, 1999. https://doi.org/10.1016/S0377-2217(98)00099-X.
++
++[6] S. Umetani và cộng sự. Solving the irregular strip packing problem via guided local search for overlap minimization. International Transactions in Operational Research 16(6), 661–683, 2009. https://doi.org/10.1111/j.1475-3995.2009.00707.x.
++
++[7] J. Gardeyn, G. Vanden Berghe, T. Wauters. An open-source heuristic to reboot 2D nesting research. arXiv:2509.13329, 2025. https://arxiv.org/abs/2509.13329.
++
++[8] J. Gardeyn, G. Vanden Berghe, T. Wauters. Decoupling geometry from optimization in 2D irregular cutting and packing problems: an open-source collision detection engine. arXiv:2508.08341. https://arxiv.org/abs/2508.08341.
++
++[9] A. Johnson. Clipper2, thư viện phép toán Boolean, offset và Minkowski cho đa giác; phiên bản 1.5.4 trong repo, Boost Software License 1.0. https://github.com/AngusJohnson/Clipper2.
+ 
+ ## B5. Kế hoạch và phương pháp nghiên cứu
+ 
+ ### B5.1 Mục tiêu
+ 
+-- **Mục tiêu khoa học/công nghệ:** xây dựng bộ giải nesting 2D cho mảnh rập đa giác bất quy tắc, xoay
+-  tự do, khe cắt 1 mm, tối đa số bộ hoàn chỉnh trên tấm 6000 × 1500 mm.
+-- **Mức độ giải quyết (đo được):**
+-  1. 100 % lời giải hợp lệ theo checker trên toàn bộ dữ liệu huấn luyện (ưu tiên số một).
+-  2. Số bộ càng gần cận trên càng tốt; mốc hiện đạt n/ub_gap ≈ 0,83 trên mẫu 100 file.
+-  3. Mỗi bộ test ≤ 60 s mặc định (giới hạn của đề là 2 phút), có thể chỉnh bằng `--time`.
+-  4. Không tinh chỉnh theo từng file, không truy cập mạng khi chạy (đúng thể lệ); tổng quát cho đường
+-     viền mới của bộ test ẩn (hình tròn, tới 256 đỉnh, 30 loại mảnh).
+-
+-### B5.2 Nội dung
+-
+-Sơ đồ tổng thể:
+-
+-```
+-input.json
+-   │
+-   ▼
+-[Tiền xử lý]  phình mảnh 0,5 mm (superset) → rút gọn chỉ-thêm-diện-tích → cận trên ub_gap
+-   │
+-   ▼
+-[Giai đoạn 1] 16 biến thể NFP-BLF chạy song song → n0 bộ (lời giải hợp lệ đầu tiên)
+-   │                                                  │
+-   ▼                                                  ▼
+-[Giai đoạn 2] thêm 1 bộ → co dải về 6000 mm      [Validator chặt] khe ≥ 1,0001 mm trên hình gốc
+-              gỡ chồng lấn bằng GLS (đa luồng) ──►  hợp lệ → thay lời giải tốt nhất
+-              thành công → thử bộ tiếp theo          vi phạm → bỏ bộ vi phạm, giữ lời giải cũ
+-   │
+-   ▼
+-output.json  (đỉnh = T + Rot(θ)·P tính từ đỉnh gốc, in ≥ 12 chữ số thập phân)
+-```
+-
+-Dừng khi đạt cận trên ub_gap hoặc hết thời gian; lúc nào cũng có sẵn một lời giải đã được kiểm tra.
+-
+-**Nội dung 1: Phân tích đề, dữ liệu và xây dựng checker**
+-
+-- *Mục tiêu nội dung:* hiểu chính xác luật chấm để không bao giờ nộp lời giải sai; biết đặc điểm dữ
+-  liệu để chọn thuật toán.
+-- *Phương pháp:* viết lại checker theo đúng mô tả của đề (Python, shapely), kiểm thử bằng ví dụ trong
+-  đề và các ca lỗi tự dựng (lật mảnh, khe 0,999 mm, thiếu mảnh, mảnh lồng). Thống kê cả 1000 file
+-  (số mảnh, số đỉnh, độ lồi, kích thước, cận trên). Dùng toàn bộ tập huấn luyện thay vì chọn mẫu để
+-  phát hiện chỗ đề và dữ liệu không khớp (ví dụ số đỉnh 4–96 so với 52–75 ghi trong đề).
+-
+-**Nội dung 2: Mô hình hình học an toàn và validator**
+-
+-- *Mục tiêu nội dung:* bảo đảm khe ≥ 1 mm bằng cấu trúc thuật toán, đồng thời đủ nhanh cho hàng
+-  nghìn mảnh.
+-- *Phương pháp:* phình mỗi mảnh 0,501 mm bằng offset kiểu miter (ngoại tiếp cung tròn) qua thư viện
+-  Clipper2; rút gọn đỉnh tham lam chỉ bằng các phép thêm tam giác ra ngoài (ngân sách 0,25 % diện
+-  tích), nên hình rút gọn luôn chứa hình phình chính xác. Kiểm tra va chạm: lưới đều → hộp bao →
+-  các hình tròn nội tiếp ("pole") để loại nhanh → giao cạnh trong vùng hộp bao chồng nhau. Validator
+-  cuối dùng khoảng cách chính xác trên hình gốc, ngưỡng 1,0001 mm. Lý do chọn: nếu khe cắt chỉ được
+-  kiểm tra "sau cùng" thì mọi lỗi làm tròn đều có thể làm mất toàn bộ điểm; đặt bảo đảm vào hình
+-  học thì thuật toán tìm kiếm không cần quan tâm tới khe cắt.
+-
+-**Nội dung 3: Xếp dựng bằng danh mục NFP bottom-left-fill**
+-
+-- *Mục tiêu nội dung:* nhanh chóng (vài giây) có lời giải hợp lệ tốt làm nền.
+-- *Phương pháp:* dựng NFP bằng tổng Minkowski (Clipper2), lưu đệm dùng chung giữa các luồng; đặt mảnh
+-  theo thứ tự giảm dần diện tích/chiều dài vào điểm trái-dưới nhất còn trống của dải rộng 1500 mm;
+-  với mỗi N tìm số bộ lớn nhất có chiều dài dùng ≤ 6000 mm. 16 biến thể (tập góc xoay theo hướng
+-  ban đầu ± 90°/180°, theo cạnh bao lồi dài nhất, theo hình chữ nhật bao nhỏ nhất; thứ tự; tiêu chí)
+-  chạy song song, giữ kết quả tốt nhất. Lý do: BLF rất nhạy với thứ tự và góc, nên chạy nhiều biến
+-  thể rẻ hơn và ổn định hơn một biến thể "tối ưu"; hai biến thể hình học là bảo hiểm nếu bộ test ẩn
+-  xoay mảnh khác hướng dữ liệu huấn luyện.
+-
+-**Nội dung 4: Cải thiện bằng co dải + tìm kiếm cục bộ có hướng dẫn (GLS)**
+-
+-- *Mục tiêu nội dung:* thêm bộ so với giai đoạn 1 trong thời gian còn lại.
+-- *Phương pháp:* với N = n + 1, nối thêm một bộ vào cuối dải rồi co chiều dài dải từng bước (1–2 %)
+-  về 6000 mm. Sau mỗi lần co, các mảnh chồng lấn được di chuyển tới vị trí ít chồng lấn nhất (lấy mẫu
+-  ngẫu nhiên + hạ theo toạ độ thích nghi [10]); trọng số phạt của các cặp hay va chạm tăng dần (GLS
+-  [5], [8]) để thoát cực tiểu địa phương. Nhiều luồng tìm kiếm độc lập, chia sẻ lời giải tốt nhất.
+-  Mỗi lần có thêm bộ, lời giải qua validator rồi mới thay lời giải đang giữ, nên giai đoạn 2 không
+-  bao giờ làm kết quả tệ hơn giai đoạn 1. Các thay đổi tham số chỉ được giữ khi có số liệu benchmark
+-  trên mẫu cố định 50 file (nhật ký tinh chỉnh trong `docs/ALGO.md` §13).
+-
+-**Nội dung 5: Đánh giá, tuân thủ và chuẩn bị vòng chung kết**
+-
+-- *Mục tiêu nội dung:* chứng minh kết quả bằng số liệu tái lập được; đáp ứng đầy đủ thể lệ.
+-- *Phương pháp:* `tools/bench.py` chạy bộ giải trên nhiều file song song, kiểm tra bằng checker, ghi
+-  CSV; `tools/viz.py` vẽ sơ đồ ra SVG/HTML. Đã chạy toàn bộ 1000 file: 100 % hợp lệ, tối đa 57,7 s/file.
+-  Tuân thủ:
+-  - Thư viện bên thứ ba (khai báo trong `THIRD_PARTY.md`): **Clipper2** (Boost Software License —
+-    phép phình, tổng Minkowski, phép toán Boolean đa giác) và **nlohmann/json** (MIT — đọc/ghi JSON).
+-    Cả hai đều *không phải* engine xếp hình; toàn bộ thuật toán xếp, tìm kiếm và kiểm tra do nhóm tự
+-    viết.
+-  - Công cụ AI: nhóm dùng trợ lý lập trình Claude Code trong lập kế hoạch, viết mã và tài liệu; mọi
+-    đầu ra được nhóm xem lại và kiểm chứng bằng kiểm thử và benchmark. Nhật ký khai báo ở
+-    `docs/AI_USAGE.md`. Bộ giải không chứa thành phần AI/học máy và không xử lý dữ liệu cá nhân.
+-  - Kho mã được công khai trước 26/12/2026 và khai báo là mã có sẵn khi vào vòng chung kết.
+-  - Không truy cập mạng, không nhận diện file test, không tinh chỉnh theo từng file khi chạy.
+-
+-**Kế hoạch thời gian**
+-
+-| Mốc | Việc |
++Xây dựng bộ giải có thể giải thích và kiểm tra được cho nesting có khe cắt 1 mm, tối đa số bộ hoàn chỉnh. Mục tiêu đánh giá: không có đầu ra vi phạm trong tập đánh giá; giảm tổng WA so với phase 1; giữ thời gian thực tế dưới 120 giây/test trên môi trường đo được công bố. Đây là tiêu chí kiểm nghiệm, không phải cam kết đúng với mọi đầu vào.
++
++### B5.2 Nội dung, phương pháp và sản phẩm từng nội dung
++
++**Nội dung 1 — Mô hình hình học và kiểm chứng.** Dùng Clipper2 [9] xây offset, rút gọn bao ngoài và hình tròn ngoại tiếp; giữ hình gốc cho validator. Kiểm tra khe ở hai phía ngưỡng, đủ bộ, độ cứng và biên tấm. Lý do chọn: tách sai số mô hình tìm kiếm khỏi điều kiện nhận đầu ra. Sản phẩm: mô-đun hình học/validator và báo cáo kiểm thử có đầu vào cụ thể.
++
++**Nội dung 2 — Lời giải nền NFP–BLF.** Dựng miền cấm bằng Minkowski, thử tập góc và thứ tự khác nhau, lưu đệm giữa các luồng. Tối ưu số bộ bằng thử tính khả thi theo N. Lý do chọn: BLF phụ thuộc mạnh vào thứ tự/góc; portfolio tạo đa dạng mà không cần mô hình học. Sản phẩm: lời giải nền và bố cục dải khởi đầu.
++
++**Nội dung 3 — Co dải và GLS.** Giảm chiều dài strip, chọn vị trí bằng lấy mẫu và coordinate descent, tăng phạt cho các cặp chồng lấn dai dẳng. Chia sẻ bố cục giữa các luồng; chỉ nhận lời giải qua validator. Compression là một giả thuyết riêng, tắt mặc định cho tới khi có bằng chứng. Sản phẩm: mô-đun cải thiện và ablation bật/tắt từng thành phần.
++
++**Nội dung 4 — Đánh giá đối chứng và truy nguyên.** Cố định danh sách file, seed, compiler, số luồng và ngân sách. Chia tập chọn tham số và tập kiểm tra không dùng để chọn cấu hình; báo cáo đầy đủ kích thước/tên tập trước đo. Baseline và candidate chạy lặp, cân bằng thứ tự chạy để giảm ảnh hưởng tải máy. So sánh theo từng file, tổng WA, tổng số bộ, hợp lệ, timeout và thời gian. Không ghép số liệu khác compiler/ngân sách để kết luận tăng tốc. Mỗi phép đo lưu command, source diff/revision, hash binary và log. Nếu mức cải thiện nằm trong dao động baseline, giữ cấu hình cũ và báo cáo kết quả âm.
++
++**Nội dung 5 — Trình diễn và tuân thủ.** Dùng checker, benchmark và SVG/HTML để minh hoạ một test đại diện; hiển thị số bộ, WA và trạng thái hợp lệ. Công bố hướng dẫn build/chạy. Khai báo Clipper2, nlohmann/json, công cụ Python và mọi tài nguyên dùng thực tế theo giấy phép; phân biệt công cụ nghiên cứu với thư viện đóng gói trong solver. Khai báo Claude Code/Codex cùng phạm vi hỗ trợ theo nhật ký AI. Solver hiện là heuristic, không có mô hình AI được huấn luyện; không thêm AI chỉ để làm đẹp hồ sơ.
++
++### B5.3 Lịch thực hiện
++
++| Thời gian | Công việc và đầu ra |
+ |---|---|
+-| Đến 20/12/2026 | Hoàn thiện số liệu 1000 file, thuyết minh, nộp hồ sơ |
+-| Trước 26/12/2026 | Công khai kho mã, khai báo mã có sẵn |
+-| 26–27/12/2026 | Vòng chung kết: phát triển thêm theo đề công bố, trên kho mã mới |
++| 13–16/12/2026 | Hoàn thiện thuyết minh; đối chiếu code, tạo/rà các ca kiểm chứng và nguồn tham khảo |
++| 17–18/12/2026 | Xác nhận build/test môi trường nộp; đo lại số liệu cần dùng nếu đủ tài nguyên; chốt cải tiến đã có bằng chứng |
++| 19/12/2026 | Điền phần A, xác nhận phân công; đưa vào mẫu Word BTC, rà chữ ký và hướng dẫn nộp |
++| Trước 23:59 ngày 20/12/2026 | Nộp hồ sơ qua kênh BTC, lưu xác nhận; đây là hạn theo Điều 7.2 và Điều 8 [1] |
++| 21/12 và 22/12/2026 | Lịch dự kiến: chấm vòng loại và công bố danh sách; theo dõi cập nhật chính thức |
++| Trước khai mạc 26/12/2026 | Kiểm tra công khai repo và khai báo mã có sẵn |
++| 26–27/12/2026 | Nếu được chọn: tạo repo mới sau công bố đề chung kết, kế thừa và phát triển theo yêu cầu BTC, ghi lịch sử phát triển |
++
++Phân công theo vai trò: phụ trách thuật toán/hình học; phụ trách kiểm thử và số liệu; phụ trách tài liệu/demo và hồ sơ. Các thành viên có thể kiêm nhiệm, nhưng toàn đội phải hiểu và giải thích được hệ thống. Tên người phụ trách từng vai trò do nhóm xác nhận trước nộp, không tự gán trong bản kỹ thuật này.
+ 
+-Phân công: `[nhóm điền — ai phụ trách nội dung nào]`.
++### B5.4 Rủi ro và phương án xử lý
++
++- **Test ẩn khác train:** kiểm tra đa giác/tròn và hướng xoay; không dùng tên/hash file để chọn đáp án có sẵn; công bố giới hạn bao phủ.
++- **Quá thời gian hoặc tải máy thay đổi:** giữ biên an toàn, kiểm tra thời gian thực tế cả tiền xử lý/ghi file, giữ lại lời giải đã xác nhận.
++- **Sai hình học:** validator trên hình gốc, ca biên và kiểm tra độc lập khi có môi trường Python; không đánh đổi tính hợp lệ lấy thêm bộ.
++- **Cải tiến không hơn nhiễu:** giữ default cũ; không chọn cấu hình dựa trên một lượt may mắn.
++- **Nguồn gốc mã/số liệu không đầy đủ:** công bố phần kế thừa; không gán số liệu lịch sử cho bản mới; lưu bằng chứng của phép đo mới.
+ 
+ ## B6. Sản phẩm của đề tài
+ 
+-- **01 bộ giải** `nest` (C++17, chạy dòng lệnh trên Windows):
+-  `nest <input.json> <output.json> [--time S] [--seed K] [--threads T]`; luôn ra lời giải đã qua
+-  validator chặt; có chế độ một luồng để tái lập kết quả.
+-- **01 bộ công cụ đánh giá** (Python): checker theo đúng luật chấm, thống kê dữ liệu, benchmark hàng
+-  loạt, vẽ sơ đồ SVG/HTML để trình diễn.
+-- **01 báo cáo kỹ thuật và số liệu**: thiết kế thuật toán (`docs/ALGO.md`), thống kê dữ liệu, kết
+-  quả trên 1000 file (`docs/results.md`), kèm hình minh hoạ.
+-- **01 kho mã nguồn công khai** https://github.com/dpvinh30092005/ithackathon2026-fabric-nesting có kiểm thử tự động, khai báo giấy phép bên thứ
+-  ba, khai báo sử dụng công cụ AI và hướng dẫn build/chạy (`README.md`).
++1. **Một bộ giải dòng lệnh C++17** cho bài toán vòng loại, có ngân sách thời gian, nhiều luồng và chế độ kiểm tra layout. Lệnh chính: `nest input.json output.json --time 100 --threads T --seed K`; kiểm tra: `nest --validate input.json output.json`.
++2. **Một bộ công cụ kiểm thử và đánh giá** gồm checker Python, benchmark, trực quan SVG/HTML, tổng hợp A/B và ca kiểm chứng hợp đồng đầu ra. Phần bổ sung không được nhầm với một thuật toán tăng điểm đã xác nhận.
++3. **Một báo cáo kỹ thuật có dẫn chứng** gồm kiến trúc, lập luận hình học có điều kiện, kết quả nền, thử nghiệm compression và giới hạn tái lập; kèm file cấu hình, log và hash cho các kiểm tra mới.
++4. **Kho mã và tài liệu bàn giao** tại https://github.com/dpvinh30092005/ithackathon2026-fabric-nesting, nhánh nghiên cứu `improve/phase2-compression`. Nhóm xác nhận quyền công khai/sử dụng, hoàn tất thông tin nhóm, giấy phép và khai báo AI trước nộp. Không mặc nhiên tuyên bố mọi thay đổi cục bộ đã được đẩy lên remote.
++
++Theo Điều 9 [1], phần mã viết trước chung kết phải công khai trước khai mạc và khai báo; phần có sẵn không tính điểm sáng tạo/kỹ thuật của thời gian chung kết. Nhóm không trình bày mã nền hoặc các bổ sung hiện tại như mã được viết trong 24+ giờ thi. Nội dung, dữ liệu và mã do AI hỗ trợ phải được thành viên kiểm tra, hiểu và chịu trách nhiệm.
+\ No newline at end of file
+diff --git a/filemap.md b/filemap.md
+index 48169af..4d7805f 100644
+--- a/filemap.md
++++ b/filemap.md
+@@ -52,6 +52,22 @@
+ - `research/` — task 3 Python prototypes (BLF, NFP, GLS PoC), C++ collision micro-bench; raw numbers in `research/results.md`. Not part of the solver.
+ - `research/imp_logs.py`, `imp_compare.py`, `imp_time.py` — improvement study (ALGO §14): solver-log timelines, run comparison by total WA, sets published after a time cut
+ - `research/imp_pairs.py`, `imp_blocks.py` (+ `imp_pairs.csv/.out`, `imp_blocks_*.csv/.out`) — ALGO §14 candidate A: pair-block densities and Python BLF with pair blocks / perturbed orders
++- `research/u-nesting/` — vendor reference clone of iyulab/u-nesting (own .git, excluded locally, not used by the solver); `git -C research/u-nesting pull`
++- `research/baseline_unesting/` — early U-Nesting benchmark outputs on set_000000 (BLF etc.)
++- `docs/contest-notes.md` — contest rules/geometry quick notes (formerly AGENTS.md)
++- `docs/team/research-notes.md` — kết luận đọc paper có mục tiêu (sparrow, clustering, rotation) + thí nghiệm ưu tiên
++- `docs/team/` — team drafts: `report-vong-loai-draft.md` (3-algorithm comparison report), `de-bai-giai-thich.excalidraw` (problem explainer diagram)
+ - `.gitattributes` — LF everywhere, CRLF for `.ps1`
+ - `data/raw/` — training dataset (gitignored)
+ - `out/`, `runs/` — solver outputs and bench runs (gitignored)
++
++- `docs/proposal/submission-basis.md` — official deadline/template evidence and proposal-to-code plan.
++- `docs/proposal/evidence.md` — saved A/B CSV summaries and SHA-256 provenance (not a fresh benchmark).
++- `scripts/proposal-evidence.ps1` — strict saved-run comparison for proposal evidence.
++
++- `scripts/proposal-contract.ps1` — executable CLI contract checks and a tiny real solve, with hash-bound reports.
++- `docs/proposal/verification.md` — current build/test evidence and comparison to inherited baseline.
++- `docs/proposal/contract-results.json` — retained summary of the 7 CLI checks on the fresh MSVC build.
++
++- `research/contact_bench.py`, `contact_report.py`, `contact_plan.json`, `contact_protocol.md` — frozen geometry-guided move ablation, paired checker runs and file-cluster analysis.
++- `tools/tests/test_contact_report.py` — result-pair integrity and aggregation tests.
+diff --git a/solver/src/opt/explore.cpp b/solver/src/opt/explore.cpp
+index badd8ca..009187e 100644
+--- a/solver/src/opt/explore.cpp
++++ b/solver/src/opt/explore.cpp
+@@ -61,6 +61,11 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
+     ExploreStats& S = st ? *st : local;
+     const double L = s.problem().L;
+     Searcher srch(s, P, rng);
++    // cRot: a second searcher with rotation steps in the coordinate descent, used only while compressing
++    Params Prot = P;
++    Prot.freeRot = true;
++    std::optional<Searcher> srchRot;
++    if (P.cRot && hooks.compressRatio) srchRot.emplace(s, Prot, rng);
+     s.load(start, 3.0 * L);
+     if (s.pairCount() > 0) {
+         // Not expected for BLF layouts; make the start feasible inside the strip first.
+@@ -101,8 +106,21 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
+                 s.restore(bestFeas);   // not expected: keep our own layout
+             }
+         }
++        // Compression phase (sparrow Alg. 13): small, decaying shrink ratio cr from the best feasible layout.
++        const double cr = hooks.compressRatio ? hooks.compressRatio() : 0.0;
++        const bool comp = cr > 0.0;
++        if (comp && P.cNoDisrupt) contFails = 0;   // never continue from an infeasible state while compressing
+         double ltry;
+-        if (contFails > 0) {
++        if (comp && contFails == 0) {
++            ltry = std::max(L, lbest * (1.0 - cr));
++            s.restore(bestFeas);
++            if (P.shrinkMode == 1) {
++                s.setLc(lbest);
++                s.shrinkAt(rng.uni(0.0, lbest), lbest - ltry);
++            } else {
++                s.setLc(ltry);
++            }
++        } else if (contFails > 0) {
+             // failMode 1 (sparrow-style): keep the best infeasible state of the failed attempt at the
+             // same length, disrupt it and separate again instead of falling back to bestFeas.
+             ltry = lcont;
+@@ -121,20 +139,21 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
+         const int nMax = ltry <= L ? P.nMaxFinal : P.nMaxExplore;
+         const long long it0 = S.sep.iters, mv0 = S.sep.moves, ev0 = s.evals;
+         const auto tc = Clock::now();
+-        const SepResult res = srch.separate(nMax, ctl, &S.sep);
++        Searcher& sr = (comp && srchRot) ? *srchRot : srch;
++        const SepResult res = sr.separate(nMax, ctl, &S.sep);
+         if (hooks.debug >= 0)
+             std::fprintf(stderr, "dbg w%d sep ltry=%.1f (lbest %.1f r=%.4f cont=%d) -> %s in %.3f s, %lld iters, %lld moves, %lld evals, pairs=%lld z=%.4g\n",
+-                         hooks.debug, ltry, lbest, r, contFails,
++                         hooks.debug, ltry, lbest, comp ? cr : r, contFails,
+                          res == SepResult::Feasible ? "OK" : res == SepResult::Stopped ? "stop" : "fail",
+                          std::chrono::duration<double>(Clock::now() - tc).count(), S.sep.iters - it0, S.sep.moves - mv0,
+                          s.evals - ev0, s.pairCount(), s.overlap());
+         if (res == SepResult::Feasible) {
+             s.poses(bestFeas);
+             lbest = s.usedLength();
+-            r = std::min(P.rMax, 1.5 * r);
++            if (!comp) r = std::min(P.rMax, 1.5 * r);   // compression follows its own schedule
+             fails = 0;
+             contFails = 0;
+-            ++S.shrinkOk;
++            ++(comp ? S.compressOk : S.shrinkOk);
+             if (hooks.onFeasible) hooks.onFeasible(s, lbest);
+             continue;
+         }
+@@ -143,6 +162,12 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
+             contFails = 0;   // preempted (share mode): adopt the better layout at the top of the loop
+             continue;
+         }
++        if (comp) {
++            ++S.compressFail;
++            // cNoDisrupt: no disrupt, no r change; the next attempt restores bestFeas and retries with
++            // the (by then smaller) scheduled ratio.
++            if (P.cNoDisrupt) continue;
++        }
+         ++S.shrinkFail;
+         if (P.failMode == 1) {
+             if (++contFails <= P.maxContFails) {
+@@ -194,6 +219,9 @@ struct Shared {
+     // restartStall (study prototype, ALGO §14): epoch counter; every worker restarts when it changes
+     std::atomic<int> epoch{0};
+     std::atomic<long long> epochStartNs{0};
++    // Params::compress (time mode): the N whose compression phase has started and when (guarded by m)
++    int compressN = -1;
++    long long compressT0Ns = 0;
+ };
+ 
+ long long nsSince(Clock::time_point t0) {
+@@ -267,6 +295,45 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
+         return true;
+     };
+ 
++    // Params::compress: shrink ratio of the compression phase for N now (<= 0: not compressing).
++    // Time mode: the phase starts for N (shared latch) at the first poll where the best length has not
++    // improved by >= kProgressFrac for cStall s, or where at most compressFrac of the phase-2 time is
++    // left; the ratio decays linearly from cShrinkStart (latch) to cShrinkEnd (phase-2 deadline).
++    // Iteration mode (cfg.iters > 0, reproducible): per worker, the phase starts when at most compressFrac
++    // of the worker's GLS iteration budget is left and the ratio decays over that remainder.
++    const Params& PP = cfg.params;
++    const long long p2StartNs = nsSince(cfg.t0);
++    const bool dlFinite = cfg.dl.end != place::Deadline::Clock::time_point::max();
++    const long long p2EndNs = dlFinite ? std::chrono::duration_cast<std::chrono::nanoseconds>(cfg.dl.end - cfg.t0).count() : 0;
++    auto lerpRatio = [&](double f) {
++        f = std::min(1.0, std::max(0.0, f));
++        return PP.cShrinkStart + (PP.cShrinkEnd - PP.cShrinkStart) * f;
++    };
++    auto compressRatio = [&](int N, int k, const long long* itersLeft) -> double {
++        if (cfg.iters > 0) {
++            const double win = PP.compressFrac * static_cast<double>(cfg.iters);
++            if (!(win > 0.0) || static_cast<double>(*itersLeft) > win) return 0.0;
++            return lerpRatio(1.0 - static_cast<double>(*itersLeft) / win);
++        }
++        const long long now = nsSince(cfg.t0);
++        std::lock_guard<std::mutex> lk(sh.m);
++        if (sh.solvedN.load() + 1 != N) return 0.0;   // stale N: about to be aborted
++        if (sh.compressN != N) {
++            const bool byStall =
++                PP.cStall > 0.0 && static_cast<double>(now - sh.lastProgressNs.load()) * 1e-9 >= PP.cStall;
++            const bool byTime =
++                dlFinite && static_cast<double>(p2EndNs - now) <= PP.compressFrac * static_cast<double>(p2EndNs - p2StartNs);
++            if (!byStall && !byTime) return 0.0;
++            sh.compressN = N;
++            sh.compressT0Ns = now;
++            if (cfg.verbose)
++                std::fprintf(stderr, "nest: phase2 compression N=%d (worker %d, %s) t=%.3f\n", N, k,
++                             byStall ? "stall" : "time", 1e-9 * now);
++        }
++        if (!dlFinite || p2EndNs <= sh.compressT0Ns) return PP.cShrinkStart;
++        return lerpRatio(static_cast<double>(now - sh.compressT0Ns) / static_cast<double>(p2EndNs - sh.compressT0Ns));
++    };
++
+     auto worker = [&](int k) {
+         const auto tw = Clock::now();
+         WorkerStats& W = ws[k];
+@@ -385,6 +452,7 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
+                         myBest = len;
+                         return true;
+                     };
++                if (PP.compress) hooks.compressRatio = [&]() { return compressRatio(N, k, &itersLeft); };
+                 std::optional<std::vector<validate::Placement>> lay = explore(st, start, cfg.params, rng, ctl, hooks, &W.ex);
+                 W.evals = st.evals;
+                 if (!lay) {
+@@ -430,6 +498,16 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
+     }
+     out.tEnd = since(cfg.t0);
+     out.n = sh.solvedN.load();
++    if (PP.compress && cfg.verbose) {
++        long long ok = 0, fail = 0;
++        for (const WorkerStats& w : ws) { ok += w.ex.compressOk; fail += w.ex.compressFail; }
++        std::fprintf(stderr, "nest: phase2 compression shrinks ok=%lld failed=%lld\n", ok, fail);
++    }
++    if (PP.contactMoves && cfg.verbose) {
++        long long trials = 0, wins = 0;
++        for (const WorkerStats& w : ws) { trials += w.ex.sep.contactTrials; wins += w.ex.sep.contactWins; }
++        std::fprintf(stderr, "nest: contact_moves trials=%lld incumbent_improvements=%lld\n", trials, wins);
++    }
+     for (const WorkerStats& w : ws) {
+         out.evals += w.evals;
+         out.iters += w.ex.sep.iters;
+diff --git a/solver/src/opt/explore.hpp b/solver/src/opt/explore.hpp
+index d5afa7e..f2f595e 100644
+--- a/solver/src/opt/explore.hpp
++++ b/solver/src/opt/explore.hpp
+@@ -22,6 +22,7 @@ namespace opt {
+ struct ExploreStats {
+     SepStats sep;
+     long long shrinkOk = 0, shrinkFail = 0, disrupts = 0, disruptOk = 0, adopted = 0;
++    long long compressOk = 0, compressFail = 0;   // shrink attempts made in the compression phase
+ };
+ 
+ struct ExploreHooks {
+@@ -29,7 +30,10 @@ struct ExploreHooks {
+     // Polled before every shrink attempt: true (and a layout of the same N, its policy and length)
+     // when the worker should continue from that layout instead (share mode).
+     std::function<bool(std::vector<validate::Placement>&, int&, double&)> adopt;
+-    int debug = -1;                           // >= 0: print one stderr line per separate() (worker id)
++    // Compression phase (Params::compress): polled before every shrink attempt; > 0 = the shrink ratio
++    // to use now (the phase is on), <= 0 = normal explore. Unset: never compress.
++    std::function<double()> compressRatio;
++    int debug = -1;                          // >= 0: print one stderr line per separate() (worker id)
+ };
+ 
+ // ALGO §5.6 for one N. `start` must be collision-free in colShape geometry inside [0, 3L] x [0, W]
+diff --git a/solver/src/opt/gls.cpp b/solver/src/opt/gls.cpp
+index 0a220ec..6c7449d 100644
+--- a/solver/src/opt/gls.cpp
++++ b/solver/src/opt/gls.cpp
+@@ -133,6 +133,22 @@ void Searcher::searchPosition(int i) {
+     int bi = 0;
+     for (int k = 1; k < nTop_; ++k)
+         if (top_[k].v < top_[bi].v) bi = k;
++    // Preserve successful baseline moves. Geometry is an escape neighborhood only when
++    // all original random samples + CD failed to improve the current pose.
++    if (P_.contactMoves && cur.v > 0.0 && !(top_[bi].v < cur.v)) {
++        s_.contactCandidates(i, contacts_);
++        double bestContact = cur.v;
++        for (geom::Vec2 p : contacts_) {
++            const double v = s_.eval(i, it.rs, p, bestContact);
++            ++contactTrials_;
++            if (v < bestContact) {
++                bestContact = v;
++                ++contactWins_;
++                top_[bi] = {v, &it.rs, p};
++            }
++            if (!(v > 0.0)) break;
++        }
++    }
+     const Cand& best = top_[bi];
+     if (best.rs != &it.rs || best.p != it.p) {
+         if (best.v < cur.v) s_.move(i, *best.rs, best.p);
+@@ -167,8 +183,9 @@ SepResult Searcher::separate(int nMax, Control& ctl, SepStats* st) {
+                     return SepResult::Stopped;
+                 }
+                 if (!s_.colliding(i)) continue;
++                const long long ct = contactTrials_, cw = contactWins_;
+                 searchPosition(i);
+-                if (st) ++st->moves;
++                if (st) { ++st->moves; st->contactTrials += contactTrials_ - ct; st->contactWins += contactWins_ - cw; }
+             }
+             s_.updateWeights(P_.mL, P_.mU, P_.mD);
+             if (st) ++st->iters;
+diff --git a/solver/src/opt/gls.hpp b/solver/src/opt/gls.hpp
+index a905e51..9a40c99 100644
+--- a/solver/src/opt/gls.hpp
++++ b/solver/src/opt/gls.hpp
+@@ -30,6 +30,7 @@ struct SepStats {
+     long long iters = 0;    // GLS iterations (one pass over the colliding items)
+     long long moves = 0;    // searchPosition calls
+     long long calls = 0;    // separate() calls
++    long long contactTrials = 0, contactWins = 0; // geometry-guided candidates / strictly improved incumbent
+     long long feasible = 0; // of which ended collision-free
+ };
+ 
+@@ -61,6 +62,8 @@ private:
+     int nTop_ = 0;
+     RotShape rot_[16];      // free-rotation scratch shapes (candidates + trial)
+     int nextRot_ = 0;
++    std::vector<geom::Vec2> contacts_;
++    long long contactTrials_ = 0, contactWins_ = 0;
+     std::vector<int> order_;
+     std::vector<Pose> best_;
+ };
+diff --git a/solver/src/opt/state.cpp b/solver/src/opt/state.cpp
+index 4558d70..128955e 100644
+--- a/solver/src/opt/state.cpp
++++ b/solver/src/opt/state.cpp
+@@ -25,6 +25,11 @@ bool setParam(Params& P, const std::string& kv) {
+     } catch (const std::exception&) {
+         return false;
+     }
++    if (k == "contactMoves") {
++        if (x != 0.0 && x != 1.0) return false;
++        P.contactMoves = static_cast<int>(x);
++        return true;
++    }
+     int* ints[] = {&P.nDiv, &P.nFoc, &P.nRefine, &P.cdMaxEval, &P.kMax, &P.nMaxExplore, &P.nMaxFinal, &P.shrinkMode, &P.failMode, &P.maxContFails, &P.startSort, &P.startTop, &P.maxSepIters, &P.restartMode, &P.appendStart};
+     const char* inames[] = {"nDiv", "nFoc", "nRefine", "cdMaxEval", "kMax", "nMaxExplore", "nMaxFinal", "shrinkMode", "failMode", "maxContFails", "startSort", "startTop", "maxSepIters", "restartMode", "appendStart"};
+     for (size_t i = 0; i < sizeof ints / sizeof ints[0]; ++i)
+@@ -34,6 +39,16 @@ bool setParam(Params& P, const std::string& kv) {
+     for (size_t i = 0; i < sizeof dbl / sizeof dbl[0]; ++i)
+         if (k == dnames[i]) { *dbl[i] = x; return true; }
+     if (k == "freeRot") { P.freeRot = x != 0; return true; }
++    // Compression phase (range-checked; an invalid value is rejected, main then fails with "bad --param").
++    if (!std::isfinite(x)) return false;
++    const bool flag = x == 0.0 || x == 1.0;
++    if (k == "compress") { if (!flag) return false; P.compress = static_cast<int>(x); return true; }
++    if (k == "cNoDisrupt") { if (!flag) return false; P.cNoDisrupt = static_cast<int>(x); return true; }
++    if (k == "cRot") { if (!flag) return false; P.cRot = static_cast<int>(x); return true; }
++    if (k == "compressFrac") { if (x < 0.0 || x > 1.0) return false; P.compressFrac = x; return true; }
++    if (k == "cShrinkStart") { if (!(x > 0.0 && x < 1.0)) return false; P.cShrinkStart = x; return true; }
++    if (k == "cShrinkEnd") { if (!(x > 0.0 && x < 1.0)) return false; P.cShrinkEnd = x; return true; }
++    if (k == "cStall") { if (x < 0.0) return false; P.cStall = x; return true; }
+     return false;
+ }
+ 
+@@ -233,6 +248,51 @@ void State::collidingItems(std::vector<int>& out) const {
+         if (!coll_[i].empty()) out.push_back(i);
+ }
+ 
++void State::contactCandidates(int i, std::vector<geom::Vec2>& out) const {
++    out.clear();
++    const Item& a = items_[i];
++    // Largest weighted conflicts, with stable item-id ties: no RNG changes when disabled.
++    std::vector<Pair> conflicts = coll_[i];
++    std::sort(conflicts.begin(), conflicts.end(), [&](const Pair& x, const Pair& y) {
++        const double sx = x.o * weight(i, x.j), sy = y.o * weight(i, y.j);
++        return sx != sy ? sx > sy : x.j < y.j;
++    });
++    struct Shift { geom::Vec2 d; double d2; };
++    std::vector<Shift> shifts;
++    const auto add = [&](geom::Vec2 d) {
++        const geom::Vec2 q = clampIfp(a.rs, a.p + d);
++        d = q - a.p;
++        const double d2 = geom::norm2(d);
++        if (d2 < 1e-12) return;
++        // Deduplicate near-identical clamped translations (mm tolerance).
++        for (const Shift& t : shifts) if (geom::norm2(t.d - d) < 1e-6) return;
++        shifts.push_back({d, d2});
++    };
++    for (size_t k = 0; k < std::min<size_t>(2, conflicts.size()); ++k) {
++        const Item& b = items_[conflicts[k].j];
++        const auto axis = [&](geom::Vec2 n) {
++            const double len = geom::norm(n);
++            if (!(len > 1e-12)) return;
++            n = n * (1.0 / len);
++            double amin = std::numeric_limits<double>::infinity(), amax = -amin;
++            double bmin = amin, bmax = -amin;
++            for (geom::Vec2 v : a.world.ring) { const double t = geom::dot(v, n); amin = std::min(amin,t); amax = std::max(amax,t); }
++            for (geom::Vec2 v : b.world.ring) { const double t = geom::dot(v, n); bmin = std::min(bmin,t); bmax = std::max(bmax,t); }
++            // Closed-ring touching counts as overlap: add 1e-4 mm clearance in search space.
++            add(n * (bmax - amin + 1e-4));
++            add(n * (bmin - amax - 1e-4));
++        };
++        axis({1,0}); axis({0,1});
++        for (const geom::Ring* ring : {&a.world.ring, &b.world.ring})
++            for (size_t e = 0; e < ring->size(); ++e) {
++                const geom::Vec2 d = (*ring)[(e+1) % ring->size()] - (*ring)[e];
++                axis({-d.y, d.x});
++            }
++    }
++    std::stable_sort(shifts.begin(), shifts.end(), [](const Shift& x, const Shift& y) { return x.d2 < y.d2; });
++    for (size_t k = 0; k < std::min<size_t>(8, shifts.size()); ++k) out.push_back(a.p + shifts[k].d);
++}
++
+ double State::overlap() const {
+     double z = 0.0;
+     for (int i = 0; i < size(); ++i)
+diff --git a/solver/src/opt/state.hpp b/solver/src/opt/state.hpp
+index d345275..50d4ff6 100644
+--- a/solver/src/opt/state.hpp
++++ b/solver/src/opt/state.hpp
+@@ -24,6 +24,9 @@ struct Params {
+     int kMax = 3, nMaxExplore = 50, nMaxFinal = 50;   // §5 says 200 / 100; tuned (ALGO §13.2, T4)
+     double mU = 2.0, mL = 1.2, mD = 0.95, eps = 0.01, r0 = 0.01, rMin = 0.001, rMax = 0.02;
+     bool freeRot = false;
++    // Geometry-guided GLS: projection-separation translations against current conflicts.
++    // 0 preserves the original random/CD search exactly; 1 enables up to 8 candidates/move.
++    int contactMoves = 0;
+     // Extensions (tuning; see ALGO §13). The defaults are the tuned configuration T5 of ALGO §13.2;
+     // §5 as written is nMaxExplore=200 nMaxFinal=100 failMode=0 impFrac=0 shareTol=0.
+     int shrinkMode = 0;        // 0: clamp items beyond the new length (§5.6); 1: shift items right of a random split
+@@ -48,9 +51,25 @@ struct Params {
+                                // (variant (k + epoch*T) mod 16, new seed)
+     int appendStart = 0;       // > 0: the last appendStart workers start N = n0+1 from the incumbent with one set
+                                // appended (see appendBack) instead of a phase-1 strip
++    // Compression phase (sparrow arXiv:2509.13329 Alg. 13), default off. Applies to the current unsolved N
++    // once normal explore stalls (cStall s without a >= 0.05 % gain) or when compressFrac of the phase-2
++    // time is left (then every later N is compressed from its start), whichever is first. With --iters (cfg.iters > 0) the trigger and the
++    // schedule use each worker's own iteration budget instead of the clock, so --threads 1 stays
++    // reproducible. Inside compression the shrink ratio decays linearly from cShrinkStart to cShrinkEnd over
++    // the window (trigger -> phase-2 deadline) and a failed shrink just reverts to the best feasible layout.
++    int compress = 0;              // 0/1
++    double compressFrac = 0.25;    // [0, 1]: fraction of the phase-2 budget (time or iters) reserved for it
++    double cShrinkStart = 0.0005;  // (0, 1): ratio at the start of the window (0.05 %)
++    double cShrinkEnd = 0.00001;   // (0, 1): ratio at the deadline (0.001 %)
++    int cNoDisrupt = 1;            // 1: a failed shrink reverts to the best feasible layout (no disrupt, no
++                                   // failMode retries); 0: failures use the normal failMode path
++    double cStall = 10.0;          // >= 0 s: stall trigger (0: only the compressFrac trigger)
++    int cRot = 0;                  // 1: coordinate descent also tries +-1 deg rotation steps (as --free-rot),
++                                   // only inside compression
+ };
+ 
+-// Set one Params field from "name=value" (tuning flag --param). False on an unknown name or value.
++// Set one Params field from "name=value" (tuning flag --param). False on an unknown name or value
++// (the compression knobs are range-checked: see Params).
+ bool setParam(Params&, const std::string& kv);
+ 
+ // Small, fast, deterministic RNG (splitmix64 stream).
+@@ -132,6 +151,10 @@ public:
+ 
+     bool colliding(int i) const { return !coll_[i].empty(); }
+     void collidingItems(std::vector<int>& out) const;
++    // Deterministic translations along edge normals of the two strongest current conflicts.
++    // Projections use the collision rings (also valid for concave polygons). Candidates still
++    // require eval(): separating one pair may introduce another or be clamped by the IFP.
++    void contactCandidates(int i, std::vector<geom::Vec2>& out) const;
+     long long pairCount() const { return pairs_; }
+     double overlap() const;          // z = sum over colliding pairs of o_ij (recomputed)
+     double maxPairOverlap() const;   // e_max
+diff --git a/solver/tests/test_main.cpp b/solver/tests/test_main.cpp
+index 7497b03..b9720ca 100644
+--- a/solver/tests/test_main.cpp
++++ b/solver/tests/test_main.cpp
+@@ -1079,6 +1079,30 @@ void testOptState() {
+ }
+ 
+ void testOptSeparate() {
++    // New contact neighborhood: can separate without ANY random samples or CD.
++    {
++        const io::Problem pr = io::parseProblem(kTwoSquares);
++        opt::State s(pr, 0);
++        s.load({{0, 0.0, {30, 25}, 0}, {0, 0.0, {50, 25}, 0}}, 100.0);
++        opt::Params q;
++        CHECK(q.contactMoves == 0);
++        CHECK(!opt::setParam(q, "contactMoves=nan") && !opt::setParam(q, "contactMoves=0.5"));
++        CHECK(!opt::setParam(q, "contactMoves=-1") && !opt::setParam(q, "contactMoves=2"));
++        CHECK(opt::setParam(q, "contactMoves=1"));
++        q.nDiv = q.nFoc = q.cdMaxEval = 0;
++        std::vector<geom::Vec2> c, d;
++        s.contactCandidates(1,c); s.contactCandidates(1,d);
++        CHECK(!c.empty() && c == d && c.size() <= 8);
++        opt::Rng rng(123);
++        const uint64_t seed = rng.s;
++        opt::Searcher srch(s,q,rng);
++        srch.searchPosition(1);
++        CHECK(rng.s == seed); // geometric candidates do not consume RNG
++        CHECK(s.pairCount() == 0 && insideContainer(s));
++        auto pl = s.placements(); for (auto& x : pl) x.setId = 1;
++        CHECK(validate::check(pr,pl).ok);
++        s.contactCandidates(1,c); CHECK(c.empty());
++    }
+     const io::Problem pr = io::parseProblem(kTwoSquares);
+     opt::Params P;
+     // feasible: two overlapping squares in a 100 x 50 container get separated
+@@ -1129,6 +1153,24 @@ void testOptSeparate() {
+             CHECK(after <= before);
+         }
+     }
++    // Contact fallback remains monotone even when the IFP prevents pair separation.
++    {
++        opt::State s(pr,0);
++        s.load({{0,0.0,{25,25},0},{0,0.0,{35,25},0}},60.0);
++        opt::Params q = P; q.contactMoves = 1;
++        opt::Rng rng(99); opt::Searcher srch(s,q,rng);
++        for (int k=0;k<20;++k) {
++            s.beginMove(0);
++            const double before=s.eval(0,s.item(0).rs,s.item(0).p,1e300);
++            s.endMove(0);
++            srch.searchPosition(0);
++            s.beginMove(0);
++            const double after=s.eval(0,s.item(0).rs,s.item(0).p,1e300);
++            s.endMove(0);
++            CHECK(after <= before && insideContainer(s));
++            CHECK(s.pairCount() == brutePairs(s,nullptr));
++        }
++    }
+     // a stop request ends separate() with the best state
+     {
+         opt::State s(pr, 0);
+@@ -1206,8 +1248,12 @@ void testOptExplore() {
+     }
+     CHECK(st.sep.iters >= 1);
+     // improve(): one worker, iteration budget, reproducible, never below phase 1, every publish validated
+-    auto runImprove = [&](std::vector<std::vector<validate::Placement>>* pubs) {
++    auto runImprove = [&](std::vector<std::vector<validate::Placement>>* pubs, bool compress = false) {
+         opt::ImproveConfig ic;
++        if (compress) {
++            CHECK(opt::setParam(ic.params, "compress=1"));
++            CHECK(opt::setParam(ic.params, "compressFrac=0.5"));
++        }
+         ic.threads = 1;
+         ic.seed = 3;
+         ic.iters = 150;
+@@ -1232,6 +1278,19 @@ void testOptExplore() {
+         for (size_t i = 0; same && i < pa[k].size(); ++i) same = pa[k][i].p == pb[k][i].p && pa[k][i].theta == pb[k][i].theta;
+         CHECK(same);
+     }
++    // compression phase (iteration mode): reproducible, never below phase 1, publishes validated
++    std::vector<std::vector<validate::Placement>> pc, pd;
++    const auto rc = runImprove(&pc, true);
++    const auto rd = runImprove(&pd, true);
++    CHECK(rc.n >= p1.n && rc.n == rd.n && rc.iters == rd.iters && rc.evals == rd.evals && pc.size() == pd.size());
++    // compression params are range-checked
++    opt::Params q;
++    CHECK(!opt::setParam(q, "compress=2") && !opt::setParam(q, "cRot=-1") && !opt::setParam(q, "cNoDisrupt=0.5"));
++    CHECK(!opt::setParam(q, "compressFrac=1.5") && !opt::setParam(q, "compressFrac=-0.1"));
++    CHECK(!opt::setParam(q, "cShrinkStart=0") && !opt::setParam(q, "cShrinkEnd=1") && !opt::setParam(q, "cShrinkEnd=nan"));
++    CHECK(!opt::setParam(q, "cStall=-1"));
++    CHECK(q.compress == 0 && q.compressFrac == 0.25 && q.cShrinkStart == 0.0005 && q.cShrinkEnd == 0.00001);
++    CHECK(opt::setParam(q, "cShrinkEnd=0.0001") && q.cShrinkEnd == 0.0001);
+     std::printf("    explore set_000119 N=%d from %.1f: %zu feasible lengths, last %.1f, %lld GLS iters; "
+                 "improve(1 worker, 150 iters) n=%d (phase 1 %d), %lld evals\n",
+                 p1.n + 1, a.second.empty() ? 0.0 : a.second.front(), a.second.size(),

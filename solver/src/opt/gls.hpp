@@ -30,6 +30,7 @@ struct SepStats {
     long long iters = 0;    // GLS iterations (one pass over the colliding items)
     long long moves = 0;    // searchPosition calls
     long long calls = 0;    // separate() calls
+    long long contactTrials = 0, contactWins = 0; // geometry-guided candidates / strictly improved incumbent
     long long feasible = 0; // of which ended collision-free
 };
 
@@ -61,6 +62,8 @@ private:
     int nTop_ = 0;
     RotShape rot_[16];      // free-rotation scratch shapes (candidates + trial)
     int nextRot_ = 0;
+    std::vector<geom::Vec2> contacts_;
+    long long contactTrials_ = 0, contactWins_ = 0;
     std::vector<int> order_;
     std::vector<Pose> best_;
 };

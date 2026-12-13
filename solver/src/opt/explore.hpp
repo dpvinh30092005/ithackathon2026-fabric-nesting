@@ -22,6 +22,7 @@ namespace opt {
 struct ExploreStats {
     SepStats sep;
     long long shrinkOk = 0, shrinkFail = 0, disrupts = 0, disruptOk = 0, adopted = 0;
+    long long compressOk = 0, compressFail = 0;   // shrink attempts made in the compression phase
 };
 
 struct ExploreHooks {
@@ -29,7 +30,10 @@ struct ExploreHooks {
     // Polled before every shrink attempt: true (and a layout of the same N, its policy and length)
     // when the worker should continue from that layout instead (share mode).
     std::function<bool(std::vector<validate::Placement>&, int&, double&)> adopt;
-    int debug = -1;                           // >= 0: print one stderr line per separate() (worker id)
+    // Compression phase (Params::compress): polled before every shrink attempt; > 0 = the shrink ratio
+    // to use now (the phase is on), <= 0 = normal explore. Unset: never compress.
+    std::function<double()> compressRatio;
+    int debug = -1;                          // >= 0: print one stderr line per separate() (worker id)
 };
 
 // ALGO §5.6 for one N. `start` must be collision-free in colShape geometry inside [0, 3L] x [0, W]

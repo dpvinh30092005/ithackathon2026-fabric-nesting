@@ -25,6 +25,11 @@ bool setParam(Params& P, const std::string& kv) {
     } catch (const std::exception&) {
         return false;
     }
+    if (k == "contactMoves") {
+        if (x != 0.0 && x != 1.0 && x != 2.0) return false;
+        P.contactMoves = static_cast<int>(x);
+        return true;
+    }
     int* ints[] = {&P.nDiv, &P.nFoc, &P.nRefine, &P.cdMaxEval, &P.kMax, &P.nMaxExplore, &P.nMaxFinal, &P.shrinkMode, &P.failMode, &P.maxContFails, &P.startSort, &P.startTop, &P.maxSepIters, &P.restartMode, &P.appendStart};
     const char* inames[] = {"nDiv", "nFoc", "nRefine", "cdMaxEval", "kMax", "nMaxExplore", "nMaxFinal", "shrinkMode", "failMode", "maxContFails", "startSort", "startTop", "maxSepIters", "restartMode", "appendStart"};
     for (size_t i = 0; i < sizeof ints / sizeof ints[0]; ++i)
@@ -34,6 +39,16 @@ bool setParam(Params& P, const std::string& kv) {
     for (size_t i = 0; i < sizeof dbl / sizeof dbl[0]; ++i)
         if (k == dnames[i]) { *dbl[i] = x; return true; }
     if (k == "freeRot") { P.freeRot = x != 0; return true; }
+    // Compression phase (range-checked; an invalid value is rejected, main then fails with "bad --param").
+    if (!std::isfinite(x)) return false;
+    const bool flag = x == 0.0 || x == 1.0;
+    if (k == "compress") { if (!flag) return false; P.compress = static_cast<int>(x); return true; }
+    if (k == "cNoDisrupt") { if (!flag) return false; P.cNoDisrupt = static_cast<int>(x); return true; }
+    if (k == "cRot") { if (!flag) return false; P.cRot = static_cast<int>(x); return true; }
+    if (k == "compressFrac") { if (x < 0.0 || x > 1.0) return false; P.compressFrac = x; return true; }
+    if (k == "cShrinkStart") { if (!(x > 0.0 && x < 1.0)) return false; P.cShrinkStart = x; return true; }
+    if (k == "cShrinkEnd") { if (!(x > 0.0 && x < 1.0)) return false; P.cShrinkEnd = x; return true; }
+    if (k == "cStall") { if (x < 0.0) return false; P.cStall = x; return true; }
     return false;
 }
 
@@ -231,6 +246,96 @@ void State::collidingItems(std::vector<int>& out) const {
     out.clear();
     for (int i = 0; i < size(); ++i)
         if (!coll_[i].empty()) out.push_back(i);
+}
+
+void State::forceCandidates(int i, std::vector<geom::Vec2>& out) const {
+    out.clear();
+    const Item& a = items_[i];
+    // Differentiate sqrt(alpha)*sqrt(lamA*lamB); this is the negative gradient
+    // because delta = rA+rB-distance. Ignore derivatives of collision gating.
+    geom::Vec2 force{}, largest{};
+    double largestNorm = 0.0;
+    for (const Pair& conflict : coll_[i]) {
+        const Item& b = items_[conflict.j];
+        const double eps = 0.01 * std::max(a.world.diam, b.world.diam);
+        double alpha = 0.0;
+        geom::Vec2 grad{};
+        for (const geom::Circle& pa : a.world.poles)
+            for (const geom::Circle& pb : b.world.poles) {
+                const geom::Vec2 d = pa.c - pb.c;
+                const double dist = std::sqrt(geom::norm2(d));
+                const double delta = pa.r + pb.r - dist;
+                const double width = 2.0 * std::min(pa.r, pb.r);
+                const double denom = 2.0 * eps - delta;
+                const double smooth = delta >= eps ? delta : eps * eps / denom;
+                const double deriv = delta >= eps ? 1.0 : eps * eps / (denom * denom);
+                alpha += smooth * width;
+                // Coincident pole centres have undefined radial derivative: skip this term.
+                if (dist > 1e-12) grad += d * (deriv * width / dist);
+            }
+        if (!(alpha > 0.0)) continue;
+        grad = grad * (weight(i,conflict.j) * std::sqrt(a.world.lam*b.world.lam) / (2.0*std::sqrt(alpha)));
+        force += grad;
+        const double n2 = geom::norm2(grad);
+        if (n2 > largestNorm) { largestNorm = n2; largest = grad; }
+    }
+    for (geom::Vec2 dir : {force, largest}) {
+        const double len = geom::norm(dir);
+        if (!(len > 1e-12)) continue;
+        dir = dir * (a.rs.local.diam / len);
+        for (double fraction : {0.005, 0.02, 0.08, 0.25}) {
+            const geom::Vec2 p = clampIfp(a.rs, a.p + dir * fraction);
+            if (p == a.p) continue;
+            bool duplicate = false;
+            for (geom::Vec2 q : out) if (geom::norm2(q-p) < 1e-6) { duplicate = true; break; }
+            if (!duplicate) out.push_back(p);
+        }
+    }
+}
+
+void State::contactCandidates(int i, std::vector<geom::Vec2>& out) const {
+    out.clear();
+    const Item& a = items_[i];
+    // Largest weighted conflicts, with stable item-id ties: no RNG changes when disabled.
+    std::vector<Pair> conflicts = coll_[i];
+    std::sort(conflicts.begin(), conflicts.end(), [&](const Pair& x, const Pair& y) {
+        const double sx = x.o * weight(i, x.j), sy = y.o * weight(i, y.j);
+        return sx != sy ? sx > sy : x.j < y.j;
+    });
+    struct Shift { geom::Vec2 d; double d2; };
+    std::vector<Shift> shifts;
+    const auto add = [&](geom::Vec2 d) {
+        const geom::Vec2 q = clampIfp(a.rs, a.p + d);
+        d = q - a.p;
+        const double d2 = geom::norm2(d);
+        if (d2 < 1e-12) return;
+        // Deduplicate near-identical clamped translations (mm tolerance).
+        for (const Shift& t : shifts) if (geom::norm2(t.d - d) < 1e-6) return;
+        shifts.push_back({d, d2});
+    };
+    for (size_t k = 0; k < std::min<size_t>(2, conflicts.size()); ++k) {
+        const Item& b = items_[conflicts[k].j];
+        const auto axis = [&](geom::Vec2 n) {
+            const double len = geom::norm(n);
+            if (!(len > 1e-12)) return;
+            n = n * (1.0 / len);
+            double amin = std::numeric_limits<double>::infinity(), amax = -amin;
+            double bmin = amin, bmax = -amin;
+            for (geom::Vec2 v : a.world.ring) { const double t = geom::dot(v, n); amin = std::min(amin,t); amax = std::max(amax,t); }
+            for (geom::Vec2 v : b.world.ring) { const double t = geom::dot(v, n); bmin = std::min(bmin,t); bmax = std::max(bmax,t); }
+            // Closed-ring touching counts as overlap: add 1e-4 mm clearance in search space.
+            add(n * (bmax - amin + 1e-4));
+            add(n * (bmin - amax - 1e-4));
+        };
+        axis({1,0}); axis({0,1});
+        for (const geom::Ring* ring : {&a.world.ring, &b.world.ring})
+            for (size_t e = 0; e < ring->size(); ++e) {
+                const geom::Vec2 d = (*ring)[(e+1) % ring->size()] - (*ring)[e];
+                axis({-d.y, d.x});
+            }
+    }
+    std::stable_sort(shifts.begin(), shifts.end(), [](const Shift& x, const Shift& y) { return x.d2 < y.d2; });
+    for (size_t k = 0; k < std::min<size_t>(8, shifts.size()); ++k) out.push_back(a.p + shifts[k].d);
 }
 
 double State::overlap() const {

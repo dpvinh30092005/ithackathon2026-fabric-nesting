@@ -1,0 +1,10 @@
+nest: types=10 pieces_per_set=23 set_area=817350.736 ub=11 ub_gap=10 threads=2 seed=29
+nest: phase1 1.348 s, variants ran=16 cut=0, n per variant: 8 8 8 8 8 7 7 8 8 8 7 8 8 7 7 8; kinds=88 nfp=1354 (0.864 ms each, 41.2 vertices), placements=6026 (438.1 us each, thread time), regions=40450, rejected=0; clipper 1.208 s, mean region 6 / clip 87 vertices
+nest: scratch regions 26706 (1.116 s)
+nest: phase2 N=9 len=6470.8 (worker 0) t=1.396
+nest: phase2 N=9 len=6243.3 (worker 1) t=1.396
+nest: phase2 N=9 len=6180.9 (worker 0) t=1.846
+nest: phase2 N=9 len=6119.1 (worker 1) t=9.458
+nest: phase2 N=9 len=6057.9 (worker 0) t=9.954
+nest: phase2 16.106 s, workers=2, evals=9109835 (282814 /s per worker), gls_iters=3718, moves=39827, separate=15 (feasible 3), disrupts=6
+n=8 ub=11 ub_gap=10 util=0.7265 n0=8 variant=1 time=17.502 n1=8 p2_evals_per_s=282814 t_first_gain=-1.000 p2_iters=3718 p2_time=16.106 p2_stalled=0 next0=6231.2 stall10=-1.000 stall10_n=8 stall15=-1.000 stall15_n=8 stall20=-1.000 stall20_n=8

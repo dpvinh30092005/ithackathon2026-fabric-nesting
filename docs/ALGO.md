@@ -935,3 +935,47 @@ The gain is +4 sets out of 116 files that changed n in either direction, i.e. ru
 (§13.2: about 5 of 50 files flip between identical runs; scaled to 1000 files the WA spread of
 default runs is several 1e6). It is not distinguishable from noise and costs 1.2 s of phase 1,
 so the defaults stay `--variants 16`, `startSort=0`. The prototype flags stay available (off).
+
+## 15. Compression phase (2026-12-13): implemented, default off, no measurable gain
+
+**Motivation.** Phase 2 plateaus ~2–2.5 % below its start within ~20 s and large-A_set files carry
+53 % of WA (§14.2, §14.8). research-notes §4 item 1: sparrow's compression phase (Alg. 13,
+arXiv:2509.13329).
+
+**Design.** Params `compress` (0/1, default 0), `compressFrac=0.25`, `cShrinkStart=0.0005`,
+`cShrinkEnd=0.00001`, `cNoDisrupt=1`, `cRot=0`, `cStall=10`.
+- Shrink ratio decays linearly from `cShrinkStart` to `cShrinkEnd` at the phase-2 deadline.
+- On a failed separate: restore the best feasible layout, no disrupt.
+- Starts for the current unsolved N at the first stall (`cStall` s without ≥ 0.05 % progress) or
+  when ≤ `compressFrac` of phase-2 time is left.
+- `--iters` mode is per-worker and reproducible.
+- `compress=0` is byte-identical to before (`cmp` on set_987, set_119 with `--threads 1 --iters`).
+- `setParam` now range-checks the new params.
+- Code: `solver/src/opt/explore.cpp` (`explore()`, `improve()` `compressRatio` lambda),
+  `state.hpp/cpp`, `explore.hpp`.
+
+**A/B.** 40 files (every 12th of the 501 files with A_set ≥ 0.42 M mm², list in
+`runs/ab_files.txt`), `--jobs 2 --threads 4 --time 40`, MSVC build (`build/build_msvc.bat`).
+All 100 % valid, 0 timeouts.
+
+| | total WA | sets | files better / worse / same vs c0a |
+|---|---|---|---|
+| c0a (defaults) | 8.1417e7 | 467 | — |
+| c0b (identical defaults, rerun) | 7.9345e7 | 471 | 5 / 1 / 34 |
+| c1 (`compress=1`) | 7.9280e7 | 471 | 5 / 1 / 34 |
+
+c1 vs c0b: −6.5e4 WA, 0 sets (+1 on one file, −1 on another). c1: 39/40 files entered compression
+(39 by stall, 5 later by time), 3483 shrinks ok / 344 failed.
+
+**Verdict: don't switch.** c1 is indistinguishable from run-to-run noise (c0b vs c0a already
+differs by 2.07e6 WA and +4 sets); 4 of the 5 files c1 gained also gained in c0b without
+compression. Stays default off; the flag is kept for study. Limits: 40 files, one run per config,
+MSVC binary (~143k evals/s per worker vs 206k in the §14 MinGW runs, so absolute numbers are not
+comparable), not tested at `--time 100`. A decisive test would need ≥ 300 files × repeats
+(~several hours).
+
+## 16. Geometry-guided GLS neighborhoods (2026-12-13): different moves, no promotion
+
+Implemented projection-contact fallback (`contactMoves=1`) and analytic negative-gradient pole-force proposals (`contactMoves=2`); 0 remains the default and preserves baseline RNG behavior. Full derivation, frozen samples, build identities and paired results: `docs/contact-results.md`, `research/contact_protocol.md` and `research/contact_evidence/`.
+
+Projection V1/V2 lost 5/2 sets on development. Pole-force gained 1 set on development and 1 on 40-file held-out confirmation at 20 s, but seed effects disagreed and file-cluster intervals included zero. At 100 s on a hash-selected 12-file subset it lost 1 set (484 -> 483), waste +0.4515%. All 352 timed study outputs were valid. **Do not switch**; no evidence of stable superiority, no file-specific enablement. This is a new search neighborhood relative to the inherited solver, not a confirmed score improvement or global novelty claim.

@@ -1,0 +1,106 @@
+{
+  "files": 12,
+  "pairs": 24,
+  "runs": 48,
+  "baseline_WA": 45971540.593995914,
+  "candidate_WA": 49315596.553307906,
+  "WA_gain": -3344055.959311992,
+  "WA_reduction_percent": -7.274187282182883,
+  "baseline_sets": 428,
+  "candidate_sets": 423,
+  "sets_gain": -5,
+  "pair_better_worse_same": [
+    1,
+    6,
+    17
+  ],
+  "gain_by_seed": {
+    "17": -1116404.7038530018,
+    "29": -2227651.2554590013
+  },
+  "mean_over_seeds_total_WA_gain": -1672027.9796560016,
+  "file_cluster_bootstrap_95pct_total_gain": [
+    -3785766.209201252,
+    113124.62878249958
+  ],
+  "per_file": [
+    {
+      "file": "set_000072.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000177.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000187.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000229.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000243.json",
+      "mean_WA_gain": -890839.001236001,
+      "sets_gain_all_seeds": -2
+    },
+    {
+      "file": "set_000330.json",
+      "mean_WA_gain": -123229.33907525055,
+      "sets_gain_all_seeds": -1
+    },
+    {
+      "file": "set_000581.json",
+      "mean_WA_gain": -451814.96018199995,
+      "sets_gain_all_seeds": -2
+    },
+    {
+      "file": "set_000713.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000742.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000822.json",
+      "mean_WA_gain": -442498.64702050015,
+      "sets_gain_all_seeds": -1
+    },
+    {
+      "file": "set_000902.json",
+      "mean_WA_gain": 236353.96785775013,
+      "sets_gain_all_seeds": 1
+    },
+    {
+      "file": "set_000967.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    }
+  ],
+  "results_csv_sha256": "2443da3777ba7476be7247eefeff31e235c9238ac73899145c0cf9c24c651cbd",
+  "meta": {
+    "plan_sha256": "ace9954d28339ba9ce4d66f79f0324919e36f752bdec399594481cfee1246811",
+    "split": "dev",
+    "solver_sha256": "b2e8d0b29f5ad933f2c6fa2e0f3ada700c0ee017bb52454b384b1d1bd8895435",
+    "time_budget": 20.0,
+    "threads": 2,
+    "jobs": 2,
+    "seeds": [
+      17,
+      29
+    ],
+    "checker": "tools/checker.py (numpy/Shapely)",
+    "revision": "434f6bc5833145448ac225f3c35411438c35858e",
+    "diff_sha256": "b728de68bc3b098d08ca086ee08dab91d84653af39260e4c6636c47ec0e4e891",
+    "started": "2026-12-13T16:52:46"
+  },
+  "limitations": "Same-sample descriptive CI; two seeds; limited budget/compiler; no hidden-test or 100s generalization."
+}

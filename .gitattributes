@@ -1,2 +1,6 @@
 * text=auto eol=lf
 *.ps1 text eol=crlf
+
+# Preserve exact benchmark/evidence bytes: SHA-256 manifests include line endings.
+research/contact_evidence/** -text whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,cr-at-eol
+docs/presentation/assets/** -text whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,cr-at-eol

@@ -1,0 +1,17 @@
+nest: types=7 pieces_per_set=14 set_area=201517.706 ub=44 ub_gap=43 threads=2 seed=29
+nest: phase1 1.364 s, variants ran=16 cut=0, n per variant: 35 35 34 35 34 34 34 35 35 35 34 35 34 34 34 35; kinds=48 nfp=687 (0.453 ms each, 28.4 vertices), placements=19488 (132.3 us each, thread time), regions=75019, rejected=0; clipper 1.877 s, mean region 14 / clip 71 vertices
+nest: scratch regions 27511 (1.524 s)
+nest: phase2 N=36 len=6076.1 (worker 1) t=1.437
+nest: phase2 N=36 len=6038.4 (worker 0) t=1.437
+nest: phase2 N=36 len=6000.0 (worker 1) t=2.287
+nest: phase2 N=36 by worker 1 (policy 0, strip) at t=2.349 s
+nest: phase2 N=37 len=6211.9 (worker 0) t=2.357
+nest: phase2 N=37 len=6149.8 (worker 1) t=3.478
+nest: phase2 N=37 len=6088.3 (worker 0) t=5.015
+nest: phase2 N=37 len=6027.4 (worker 1) t=24.177
+nest: phase2 N=37 len=6000.0 (worker 0) t=27.938
+nest: phase2 N=37 by worker 0 (policy 0, append) at t=27.996 s
+nest: phase2 N=38 len=6215.8 (worker 0) t=28.009
+nest: phase2 N=38 len=6153.7 (worker 0) t=46.618
+nest: phase2 96.068 s, workers=2, evals=55826824 (290562 /s per worker), gls_iters=9231, moves=245453, separate=26 (feasible 6), disrupts=11
+n=37 ub=44 ub_gap=43 util=0.8285 n0=35 variant=0 time=97.503 n1=37 p2_evals_per_s=290562 t_first_gain=2.349 p2_iters=9231 p2_time=96.068 p2_stalled=0 next0=6038.4 stall10=15.015 stall10_n=36 stall15=20.015 stall15_n=36 stall20=66.618 stall20_n=37

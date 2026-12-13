@@ -1,0 +1,16 @@
+{
+  "plan_sha256": "ace9954d28339ba9ce4d66f79f0324919e36f752bdec399594481cfee1246811",
+  "split": "dev",
+  "solver_sha256": "b2e8d0b29f5ad933f2c6fa2e0f3ada700c0ee017bb52454b384b1d1bd8895435",
+  "time_budget": 20.0,
+  "threads": 2,
+  "jobs": 2,
+  "seeds": [
+    17,
+    29
+  ],
+  "checker": "tools/checker.py (numpy/Shapely)",
+  "revision": "434f6bc5833145448ac225f3c35411438c35858e",
+  "diff_sha256": "b728de68bc3b098d08ca086ee08dab91d84653af39260e4c6636c47ec0e4e891",
+  "started": "2026-12-13T16:52:46"
+}

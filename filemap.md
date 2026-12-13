@@ -52,6 +52,31 @@
 - `research/` — task 3 Python prototypes (BLF, NFP, GLS PoC), C++ collision micro-bench; raw numbers in `research/results.md`. Not part of the solver.
 - `research/imp_logs.py`, `imp_compare.py`, `imp_time.py` — improvement study (ALGO §14): solver-log timelines, run comparison by total WA, sets published after a time cut
 - `research/imp_pairs.py`, `imp_blocks.py` (+ `imp_pairs.csv/.out`, `imp_blocks_*.csv/.out`) — ALGO §14 candidate A: pair-block densities and Python BLF with pair blocks / perturbed orders
+- `research/u-nesting/` — vendor reference clone of iyulab/u-nesting (own .git, excluded locally, not used by the solver); `git -C research/u-nesting pull`
+- `research/baseline_unesting/` — early U-Nesting benchmark outputs on set_000000 (BLF etc.)
+- `docs/contest-notes.md` — contest rules/geometry quick notes (formerly AGENTS.md)
+- `docs/team/research-notes.md` — kết luận đọc paper có mục tiêu (sparrow, clustering, rotation) + thí nghiệm ưu tiên
+- `docs/team/` — team drafts: `report-vong-loai-draft.md` (3-algorithm comparison report), `de-bai-giai-thich.excalidraw` (problem explainer diagram)
 - `.gitattributes` — LF everywhere, CRLF for `.ps1`
 - `data/raw/` — training dataset (gitignored)
 - `out/`, `runs/` — solver outputs and bench runs (gitignored)
+
+- `docs/proposal/submission-basis.md` — official deadline/template evidence and proposal-to-code plan.
+- `docs/proposal/evidence.md` — saved A/B CSV summaries and SHA-256 provenance (not a fresh benchmark).
+- `scripts/proposal-evidence.ps1` — strict saved-run comparison for proposal evidence.
+
+- `scripts/proposal-contract.ps1` — executable CLI contract checks and a tiny real solve, with hash-bound reports.
+- `docs/proposal/verification.md` — current build/test evidence and comparison to inherited baseline.
+- `docs/proposal/contract-results.json` — retained summary of the 7 CLI checks on the fresh MSVC build.
+
+- `research/contact_bench.py`, `contact_report.py`, `contact_plan.json`, `contact_protocol.md` — frozen geometry-guided move ablation, paired checker runs and file-cluster analysis.
+- `tools/tests/test_contact_report.py` — result-pair integrity and aggregation tests.
+
+- `docs/contact-results.md`, `research/contact_evidence/` — algorithm-change study and retained paired benchmark evidence.
+- `tools/tests/test_contact_geometry.py` — independent checker test for a diagonal contact displacement.
+
+- `research/contact_plan_100.json` — hash-selected longer-budget confirmation subset (already measured at 20 s; not fresh holdout).
+
+- `tools/presentation.py` — generate offline evidence page; hash-check saved CSVs and independently recheck four illustrative layouts.
+- `docs/presentation/` — offline index, speaker GUIDE, hash manifest and portable input/layout/checker/log/SVG examples.
+- `tools/tests/test_presentation.py` — presentation link, hash-manifest and SVG/checker-report integrity tests.

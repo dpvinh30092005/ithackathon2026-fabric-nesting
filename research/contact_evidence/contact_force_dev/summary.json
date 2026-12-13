@@ -1,0 +1,156 @@
+{
+  "secondary_incumbent_set_seconds_gain": 4.345499999999966,
+  "files": 12,
+  "pairs": 24,
+  "runs": 48,
+  "baseline_WA": 49788304.4890234,
+  "candidate_WA": 49309754.84611291,
+  "WA_gain": 478549.6429104954,
+  "WA_reduction_percent": 0.9611687881759441,
+  "baseline_sets": 422,
+  "candidate_sets": 423,
+  "sets_gain": 1,
+  "pair_better_worse_same": [
+    2,
+    1,
+    21
+  ],
+  "gain_by_seed": {
+    "17": 478549.642910501,
+    "29": 0.0
+  },
+  "mean_over_seeds_total_WA_gain": 239274.8214552505,
+  "file_cluster_bootstrap_95pct_total_gain": [
+    -1091141.9732037503,
+    1572612.4697117517
+  ],
+  "per_file": [
+    {
+      "file": "set_000072.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000177.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000187.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000229.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000243.json",
+      "mean_WA_gain": 445419.5006180005,
+      "sets_gain_all_seeds": 1
+    },
+    {
+      "file": "set_000330.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000581.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000713.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000742.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    },
+    {
+      "file": "set_000822.json",
+      "mean_WA_gain": -442498.64702050015,
+      "sets_gain_all_seeds": -1
+    },
+    {
+      "file": "set_000902.json",
+      "mean_WA_gain": 236353.96785775013,
+      "sets_gain_all_seeds": 1
+    },
+    {
+      "file": "set_000967.json",
+      "mean_WA_gain": 0.0,
+      "sets_gain_all_seeds": 0
+    }
+  ],
+  "results_csv_sha256": "9fe70adcb6c7fec0a49688b942721f2454b6a425a3227bc8afb9bc62fcc835bd",
+  "meta": {
+    "plan_sha256": "ace9954d28339ba9ce4d66f79f0324919e36f752bdec399594481cfee1246811",
+    "split": "dev",
+    "solver_sha256": "6bd7c2e94daf38cba84c2c05d18bbb7f2b6ce68f2c2fa362050c62cb925ca5df",
+    "expected_files": [
+      "set_000072.json",
+      "set_000177.json",
+      "set_000187.json",
+      "set_000229.json",
+      "set_000243.json",
+      "set_000330.json",
+      "set_000581.json",
+      "set_000713.json",
+      "set_000742.json",
+      "set_000822.json",
+      "set_000902.json",
+      "set_000967.json"
+    ],
+    "candidate_mode": 2,
+    "time_budget": 20.0,
+    "threads": 2,
+    "jobs": 2,
+    "seeds": [
+      17,
+      29
+    ],
+    "checker": "tools/checker.py (numpy/Shapely)",
+    "revision": "434f6bc5833145448ac225f3c35411438c35858e",
+    "diff_sha256": "f61333a935e7458440b069eb6c294060d914cf1e1e42bf6a65a20331ebe85df7",
+    "started": "2026-12-13T17:09:12",
+    "source_sha256": {
+      "solver\\src\\collide\\collide.cpp": "221bdeac979c6aa45ce61d50d1baf60caa8c1a2997fb68599b2f038195fdc126",
+      "solver\\src\\collide\\grid.cpp": "a72381391bb8f871a1aec7be3518872723505917c1a97d292b7e01ede91bcfcb",
+      "solver\\src\\geom\\offset.cpp": "29d4ec39e6b284209beb6f602e9491af72767c86ebf3bc0ebb0f11a79204e4cc",
+      "solver\\src\\geom\\poles.cpp": "fe5596dcce2287a73f5039c4b2c13ebc84b7a5563b2704a7e10b878201251018",
+      "solver\\src\\geom\\polygon.cpp": "0fe75cdae0aa6eb1d66f228be8f28ca65e3f9b495ea34a4bae4e7e4c22dab79a",
+      "solver\\src\\io\\layout.cpp": "c69c1d74fde01a5f3bde9f91d0de6204d99b8470cce010c860ccffcfa567dfdc",
+      "solver\\src\\io\\problem.cpp": "cf3b509ce10be964a6edf409be98bb1ac9d3f7afafdd4c12e21d350184139309",
+      "solver\\src\\main.cpp": "28b0ee8f8bdf47acd624ca16b0a001398c4ecfbeac87d338784d68f047367905",
+      "solver\\src\\opt\\explore.cpp": "f8744ebf334526d3f88fbe3ff4d0d8e6917dd03bee610f7e4b740e205379b5d1",
+      "solver\\src\\opt\\gls.cpp": "ece049156972ad60d1c661a45aeee4bfd33efb97ac834a223d535bc416578d28",
+      "solver\\src\\opt\\state.cpp": "09018ac89d84d50ecef29a5d75050a5bf20cf2a569be4a6bbe23e4923ee43105",
+      "solver\\src\\place\\blf.cpp": "b15b7ffa5e653e7debbdf01c711bfbf5f2c80080d9a2ec47512cb878e48e1e8d",
+      "solver\\src\\place\\nfp.cpp": "42d414e11e030a671340a2c264d4d5f9824408c4fff51411a5ac65ee53b671ce",
+      "solver\\src\\place\\portfolio.cpp": "2e9830014f88f8e4ed9fd71be0c92dc1eb7c535a659ffef675daf56954f9cb9d",
+      "solver\\src\\validate\\validate.cpp": "ac8005e405471724668463de659c8d77b54c7ee82e9f3eb12e95f6af1c42f5f8",
+      "solver\\src\\collide\\collide.hpp": "ad035ee1559204c02a1da09d7dd27e105fb479afa77de00c80b513cc222a5e93",
+      "solver\\src\\collide\\grid.hpp": "de0eee01b1865c4ea59ddf24e86e12c73be6727b4cdd8dda81315905873f6efa",
+      "solver\\src\\geom\\offset.hpp": "276164d183175507019eaf75ec4f33b7d84ddf9d69145c8b3141ad37ea2e5e11",
+      "solver\\src\\geom\\poles.hpp": "7cbac44f3a036e9c3f93eef709eb6126c5375ee9fd231e4ef84b3dcae14224cb",
+      "solver\\src\\geom\\polygon.hpp": "803bafc038bdf5aafac70fac4253a8a3221f200d8b178bae6e946fecb62eacb1",
+      "solver\\src\\geom\\vec.hpp": "c07d12354bf52bb6db2b88870a90ceb3a2a3da8a28ee5c80b8fa90edea23c346",
+      "solver\\src\\io\\layout.hpp": "e9fc41f06b526997094f3654ea83bd8d50439854ceb1eb94dd9766ea92dca769",
+      "solver\\src\\io\\problem.hpp": "27cbf57f4e7b35bbc45438da02395c2b4c69690711ef0f943d47df52d3924e27",
+      "solver\\src\\opt\\explore.hpp": "0d3186d2fa23f640816357037388d49f1ef805efdeb581fddd266a9e6c7046a0",
+      "solver\\src\\opt\\gls.hpp": "01a88822185d40a6f17228bf95c2a1efef2da405fefe3920fcba462b5b44b36b",
+      "solver\\src\\opt\\state.hpp": "697c7dbb6b53ff3ff897545ad71451a8d47e4f6832976dde1445d190c8d12254",
+      "solver\\src\\place\\blf.hpp": "26b0c606d3a877e76d82e423df9b8f0cb2e0987f70624c9db0f6effc5ec92cd8",
+      "solver\\src\\place\\deadline.hpp": "6a74412e7ef0023b415cfa9213c204fd80df2e92315c3fb23c04cb37b75b0d29",
+      "solver\\src\\place\\nfp.hpp": "e47d722f666ebe4aeea7c4b0c7500406b6a0db52535d880bc91f57ddb686ad49",
+      "solver\\src\\place\\portfolio.hpp": "ada6aea305f429ae5aef7f80944f90e063c5902cf92f21bc0a5b0c1c88c422c8",
+      "solver\\src\\validate\\validate.hpp": "887b04aa774d72ebe8a7782524f37e6365147d7c12616ca059ea84611c9ce131"
+    },
+    "runner_sha256": "fadd8761d6d4805eb45139bc41eef8478f8719ae8e6c707db363324e3a0f2ab4"
+  },
+  "limitations": "Same-sample descriptive CI; two seeds; limited budget/compiler; no hidden-test or 100s generalization."
+}

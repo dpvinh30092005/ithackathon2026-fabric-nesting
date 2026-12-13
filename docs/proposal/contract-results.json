@@ -1,0 +1,73 @@
+{
+    "limitation":  "C++ validator self-check on controlled fixtures, not independent Python checker, not general correctness or performance proof.",
+    "input_sha256":  "e04a5b86a9b3daec2a39b44c431bd80b011715e8d657c8b9f32dc5eecfd591c8",
+    "script_sha256":  "c5f7645fab382b63654a3b2580915d405ff39617bd4f767d9810d319344369a6",
+    "created":  "2026-12-13T09:38:23.3841684Z",
+    "source_revision":  "434f6bc5833145448ac225f3c35411438c35858e",
+    "solver_sha256":  "1d612023f44e53a4e63b114ffa8d419d39940e6c8dd5ac4109c9715c3a8490a3",
+    "cases":  [
+                  {
+                      "passed":  true,
+                      "expected_valid":  true,
+                      "case":  "gap_above_threshold",
+                      "report_sha256":  "3d578f510905eee17df50b78ccafac950fa2428956e8839ed0b0854156668080",
+                      "exit":  0,
+                      "input_layout_sha256":  "702304d20623f39f7b84303b525f003a2706b5fed537c1a893f4110ec8148cad",
+                      "actual_valid":  true
+                  },
+                  {
+                      "passed":  true,
+                      "expected_valid":  false,
+                      "case":  "gap_below_threshold",
+                      "report_sha256":  "d2a2177666e1dd7cced0be45a68bd190d1530895885225f5219beb22d1de619e",
+                      "exit":  1,
+                      "input_layout_sha256":  "9735af1726d1d78f2b9757d7506af273bd5070e1bb4a84d35323efc165ad9d06",
+                      "actual_valid":  false
+                  },
+                  {
+                      "passed":  true,
+                      "expected_valid":  false,
+                      "case":  "overlap",
+                      "report_sha256":  "ea4ad7676858da86bc47d46e3a139968fe3b1f7387979445dda22aa7e3578a5a",
+                      "exit":  1,
+                      "input_layout_sha256":  "88a64a68c12906a4e8d84d77f001aaec026d0f575faa02a5cdae8412fb8dc6ce",
+                      "actual_valid":  false
+                  },
+                  {
+                      "passed":  true,
+                      "expected_valid":  false,
+                      "case":  "incomplete_set",
+                      "report_sha256":  "131021a88eb33e3dc63b2f1e4ec9661624153bce137e4c26a63992653d5e8165",
+                      "exit":  1,
+                      "input_layout_sha256":  "56488c7942193157f631b9233321644d456ace7b7891773d437b76e0a7f5b74a",
+                      "actual_valid":  false
+                  },
+                  {
+                      "passed":  true,
+                      "expected_valid":  false,
+                      "case":  "not_rigid",
+                      "report_sha256":  "d8fce93fbf2dfb7701962cf75f06aace02735fa743730d762dd4834fa253617f",
+                      "exit":  1,
+                      "input_layout_sha256":  "b6b322a5bd20f7e93604507b7a3521fe0b69ce2e0e3fcc9a982f144c91a8af00",
+                      "actual_valid":  false
+                  },
+                  {
+                      "passed":  true,
+                      "expected_valid":  false,
+                      "case":  "out_of_bounds",
+                      "report_sha256":  "9e50b2df5fdf835e2c3fedab7370fd0f106bd4e8b6cca255677653f81462c459",
+                      "exit":  1,
+                      "input_layout_sha256":  "af0dcc6ff0603a0a24291dd38c4ab00affee7e4c2863e5659cac89d56a78b796",
+                      "actual_valid":  false
+                  },
+                  {
+                      "wall_seconds":  0.17801519999999998,
+                      "layout_sha256":  "afa229d6428ef50d9e80067e8e7a1cd782ba65a5a1387e9163f172cbf39f2d64",
+                      "case":  "real_solve_complete_set",
+                      "n":  1,
+                      "passed":  true
+                  }
+              ],
+    "failed":  0,
+    "working_tree_dirty":  true
+}

@@ -1079,6 +1079,30 @@ void testOptState() {
 }
 
 void testOptSeparate() {
+    // New contact neighborhood: can separate without ANY random samples or CD.
+    {
+        const io::Problem pr = io::parseProblem(kTwoSquares);
+        opt::State s(pr, 0);
+        s.load({{0, 0.0, {30, 25}, 0}, {0, 0.0, {50, 25}, 0}}, 100.0);
+        opt::Params q;
+        CHECK(q.contactMoves == 0);
+        CHECK(!opt::setParam(q, "contactMoves=nan") && !opt::setParam(q, "contactMoves=0.5"));
+        CHECK(!opt::setParam(q, "contactMoves=-1") && !opt::setParam(q, "contactMoves=3"));
+        CHECK(opt::setParam(q, "contactMoves=1"));
+        q.nDiv = q.nFoc = q.cdMaxEval = 0;
+        std::vector<geom::Vec2> c, d;
+        s.contactCandidates(1,c); s.contactCandidates(1,d);
+        CHECK(!c.empty() && c == d && c.size() <= 8);
+        opt::Rng rng(123);
+        const uint64_t seed = rng.s;
+        opt::Searcher srch(s,q,rng);
+        srch.searchPosition(1);
+        CHECK(rng.s == seed); // geometric candidates do not consume RNG
+        CHECK(s.pairCount() == 0 && insideContainer(s));
+        auto pl = s.placements(); for (auto& x : pl) x.setId = 1;
+        CHECK(validate::check(pr,pl).ok);
+        s.contactCandidates(1,c); CHECK(c.empty());
+    }
     const io::Problem pr = io::parseProblem(kTwoSquares);
     opt::Params P;
     // feasible: two overlapping squares in a 100 x 50 container get separated
@@ -1127,6 +1151,53 @@ void testOptSeparate() {
             const double after = s.eval(0, s.item(0).rs, s.item(0).p, 1e300);
             s.endMove(0);
             CHECK(after <= before);
+        }
+    }
+    // Pole-force neighborhood: finite, deterministic, resolves overlap without random/CD.
+    {
+        opt::State s(pr,0);
+        s.load({{0,0.0,{30,25},0},{0,0.0,{50,25},0}},100.0);
+        std::vector<geom::Vec2> a,b;
+        s.forceCandidates(1,a); s.forceCandidates(1,b);
+        CHECK(!a.empty() && a == b && a.size() <= 8);
+        for (geom::Vec2 p : a) CHECK(std::isfinite(p.x) && std::isfinite(p.y));
+        opt::Params q = P; CHECK(opt::setParam(q,"contactMoves=2"));
+        q.nDiv = q.nFoc = q.cdMaxEval = 0;
+        opt::Rng rng(1); opt::Searcher srch(s,q,rng);
+        for (int k=0;k<50 && s.pairCount()>0;++k) srch.searchPosition(1);
+        CHECK(s.pairCount()==0 && insideContainer(s));
+        auto pl=s.placements(); for (auto& x:pl) x.setId=1;
+        CHECK(validate::check(pr,pl).ok);
+        s.forceCandidates(1,a); CHECK(a.empty());
+    }
+    // Coincident pole centres: undefined radial terms must not produce NaNs.
+    {
+        opt::State s(pr,0);
+        s.load({{0,0.0,{30,25},0},{0,0.0,{30,25},0}},100.0);
+        std::vector<geom::Vec2> proposals; s.forceCandidates(0,proposals);
+        CHECK(proposals.size() <= 8);
+        for (geom::Vec2 p : proposals) CHECK(std::isfinite(p.x) && std::isfinite(p.y));
+        opt::Params q=P; q.contactMoves=2;
+        opt::Rng rng(2); opt::Searcher srch(s,q,rng);
+        const double before=s.overlap(); srch.searchPosition(0);
+        CHECK(s.overlap() <= before && insideContainer(s));
+    }
+    // Contact fallback remains monotone even when the IFP prevents pair separation.
+    {
+        opt::State s(pr,0);
+        s.load({{0,0.0,{25,25},0},{0,0.0,{35,25},0}},60.0);
+        opt::Params q = P; q.contactMoves = 1;
+        opt::Rng rng(99); opt::Searcher srch(s,q,rng);
+        for (int k=0;k<20;++k) {
+            s.beginMove(0);
+            const double before=s.eval(0,s.item(0).rs,s.item(0).p,1e300);
+            s.endMove(0);
+            srch.searchPosition(0);
+            s.beginMove(0);
+            const double after=s.eval(0,s.item(0).rs,s.item(0).p,1e300);
+            s.endMove(0);
+            CHECK(after <= before && insideContainer(s));
+            CHECK(s.pairCount() == brutePairs(s,nullptr));
         }
     }
     // a stop request ends separate() with the best state
@@ -1206,8 +1277,12 @@ void testOptExplore() {
     }
     CHECK(st.sep.iters >= 1);
     // improve(): one worker, iteration budget, reproducible, never below phase 1, every publish validated
-    auto runImprove = [&](std::vector<std::vector<validate::Placement>>* pubs) {
+    auto runImprove = [&](std::vector<std::vector<validate::Placement>>* pubs, bool compress = false) {
         opt::ImproveConfig ic;
+        if (compress) {
+            CHECK(opt::setParam(ic.params, "compress=1"));
+            CHECK(opt::setParam(ic.params, "compressFrac=0.5"));
+        }
         ic.threads = 1;
         ic.seed = 3;
         ic.iters = 150;
@@ -1232,6 +1307,19 @@ void testOptExplore() {
         for (size_t i = 0; same && i < pa[k].size(); ++i) same = pa[k][i].p == pb[k][i].p && pa[k][i].theta == pb[k][i].theta;
         CHECK(same);
     }
+    // compression phase (iteration mode): reproducible, never below phase 1, publishes validated
+    std::vector<std::vector<validate::Placement>> pc, pd;
+    const auto rc = runImprove(&pc, true);
+    const auto rd = runImprove(&pd, true);
+    CHECK(rc.n >= p1.n && rc.n == rd.n && rc.iters == rd.iters && rc.evals == rd.evals && pc.size() == pd.size());
+    // compression params are range-checked
+    opt::Params q;
+    CHECK(!opt::setParam(q, "compress=2") && !opt::setParam(q, "cRot=-1") && !opt::setParam(q, "cNoDisrupt=0.5"));
+    CHECK(!opt::setParam(q, "compressFrac=1.5") && !opt::setParam(q, "compressFrac=-0.1"));
+    CHECK(!opt::setParam(q, "cShrinkStart=0") && !opt::setParam(q, "cShrinkEnd=1") && !opt::setParam(q, "cShrinkEnd=nan"));
+    CHECK(!opt::setParam(q, "cStall=-1"));
+    CHECK(q.compress == 0 && q.compressFrac == 0.25 && q.cShrinkStart == 0.0005 && q.cShrinkEnd == 0.00001);
+    CHECK(opt::setParam(q, "cShrinkEnd=0.0001") && q.cShrinkEnd == 0.0001);
     std::printf("    explore set_000119 N=%d from %.1f: %zu feasible lengths, last %.1f, %lld GLS iters; "
                 "improve(1 worker, 150 iters) n=%d (phase 1 %d), %lld evals\n",
                 p1.n + 1, a.second.empty() ? 0.0 : a.second.front(), a.second.size(),

@@ -24,6 +24,9 @@ struct Params {
     int kMax = 3, nMaxExplore = 50, nMaxFinal = 50;   // §5 says 200 / 100; tuned (ALGO §13.2, T4)
     double mU = 2.0, mL = 1.2, mD = 0.95, eps = 0.01, r0 = 0.01, rMin = 0.001, rMax = 0.02;
     bool freeRot = false;
+    // Geometry-guided GLS: projection-separation translations against current conflicts.
+    // 0: original random/CD; 1: contact fallback; 2: analytic pole-force proposals before sampling.
+    int contactMoves = 0;
     // Extensions (tuning; see ALGO §13). The defaults are the tuned configuration T5 of ALGO §13.2;
     // §5 as written is nMaxExplore=200 nMaxFinal=100 failMode=0 impFrac=0 shareTol=0.
     int shrinkMode = 0;        // 0: clamp items beyond the new length (§5.6); 1: shift items right of a random split
@@ -48,9 +51,25 @@ struct Params {
                                // (variant (k + epoch*T) mod 16, new seed)
     int appendStart = 0;       // > 0: the last appendStart workers start N = n0+1 from the incumbent with one set
                                // appended (see appendBack) instead of a phase-1 strip
+    // Compression phase (sparrow arXiv:2509.13329 Alg. 13), default off. Applies to the current unsolved N
+    // once normal explore stalls (cStall s without a >= 0.05 % gain) or when compressFrac of the phase-2
+    // time is left (then every later N is compressed from its start), whichever is first. With --iters (cfg.iters > 0) the trigger and the
+    // schedule use each worker's own iteration budget instead of the clock, so --threads 1 stays
+    // reproducible. Inside compression the shrink ratio decays linearly from cShrinkStart to cShrinkEnd over
+    // the window (trigger -> phase-2 deadline) and a failed shrink just reverts to the best feasible layout.
+    int compress = 0;              // 0/1
+    double compressFrac = 0.25;    // [0, 1]: fraction of the phase-2 budget (time or iters) reserved for it
+    double cShrinkStart = 0.0005;  // (0, 1): ratio at the start of the window (0.05 %)
+    double cShrinkEnd = 0.00001;   // (0, 1): ratio at the deadline (0.001 %)
+    int cNoDisrupt = 1;            // 1: a failed shrink reverts to the best feasible layout (no disrupt, no
+                                   // failMode retries); 0: failures use the normal failMode path
+    double cStall = 10.0;          // >= 0 s: stall trigger (0: only the compressFrac trigger)
+    int cRot = 0;                  // 1: coordinate descent also tries +-1 deg rotation steps (as --free-rot),
+                                   // only inside compression
 };
 
-// Set one Params field from "name=value" (tuning flag --param). False on an unknown name or value.
+// Set one Params field from "name=value" (tuning flag --param). False on an unknown name or value
+// (the compression knobs are range-checked: see Params).
 bool setParam(Params&, const std::string& kv);
 
 // Small, fast, deterministic RNG (splitmix64 stream).
@@ -132,6 +151,13 @@ public:
 
     bool colliding(int i) const { return !coll_[i].empty(); }
     void collidingItems(std::vector<int>& out) const;
+    // Deterministic translations along edge normals of the two strongest current conflicts.
+    // Projections use the collision rings (also valid for concave polygons). Candidates still
+    // require eval(): separating one pair may introduce another or be clamped by the IFP.
+    void contactCandidates(int i, std::vector<geom::Vec2>& out) const;
+    // Negative gradient of the smooth pole proxy over current conflicts; true collision
+    // evaluation remains the acceptance criterion (proxy gradient is only a proposal).
+    void forceCandidates(int i, std::vector<geom::Vec2>& out) const;
     long long pairCount() const { return pairs_; }
     double overlap() const;          // z = sum over colliding pairs of o_ij (recomputed)
     double maxPairOverlap() const;   // e_max

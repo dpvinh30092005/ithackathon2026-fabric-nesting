@@ -1,0 +1,444 @@
+diff --git a/solver/src/opt/explore.cpp b/solver/src/opt/explore.cpp
+index badd8ca..009187e 100644
+--- a/solver/src/opt/explore.cpp
++++ b/solver/src/opt/explore.cpp
+@@ -61,6 +61,11 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
+     ExploreStats& S = st ? *st : local;
+     const double L = s.problem().L;
+     Searcher srch(s, P, rng);
++    // cRot: a second searcher with rotation steps in the coordinate descent, used only while compressing
++    Params Prot = P;
++    Prot.freeRot = true;
++    std::optional<Searcher> srchRot;
++    if (P.cRot && hooks.compressRatio) srchRot.emplace(s, Prot, rng);
+     s.load(start, 3.0 * L);
+     if (s.pairCount() > 0) {
+         // Not expected for BLF layouts; make the start feasible inside the strip first.
+@@ -101,8 +106,21 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
+                 s.restore(bestFeas);   // not expected: keep our own layout
+             }
+         }
++        // Compression phase (sparrow Alg. 13): small, decaying shrink ratio cr from the best feasible layout.
++        const double cr = hooks.compressRatio ? hooks.compressRatio() : 0.0;
++        const bool comp = cr > 0.0;
++        if (comp && P.cNoDisrupt) contFails = 0;   // never continue from an infeasible state while compressing
+         double ltry;
+-        if (contFails > 0) {
++        if (comp && contFails == 0) {
++            ltry = std::max(L, lbest * (1.0 - cr));
++            s.restore(bestFeas);
++            if (P.shrinkMode == 1) {
++                s.setLc(lbest);
++                s.shrinkAt(rng.uni(0.0, lbest), lbest - ltry);
++            } else {
++                s.setLc(ltry);
++            }
++        } else if (contFails > 0) {
+             // failMode 1 (sparrow-style): keep the best infeasible state of the failed attempt at the
+             // same length, disrupt it and separate again instead of falling back to bestFeas.
+             ltry = lcont;
+@@ -121,20 +139,21 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
+         const int nMax = ltry <= L ? P.nMaxFinal : P.nMaxExplore;
+         const long long it0 = S.sep.iters, mv0 = S.sep.moves, ev0 = s.evals;
+         const auto tc = Clock::now();
+-        const SepResult res = srch.separate(nMax, ctl, &S.sep);
++        Searcher& sr = (comp && srchRot) ? *srchRot : srch;
++        const SepResult res = sr.separate(nMax, ctl, &S.sep);
+         if (hooks.debug >= 0)
+             std::fprintf(stderr, "dbg w%d sep ltry=%.1f (lbest %.1f r=%.4f cont=%d) -> %s in %.3f s, %lld iters, %lld moves, %lld evals, pairs=%lld z=%.4g\n",
+-                         hooks.debug, ltry, lbest, r, contFails,
++                         hooks.debug, ltry, lbest, comp ? cr : r, contFails,
+                          res == SepResult::Feasible ? "OK" : res == SepResult::Stopped ? "stop" : "fail",
+                          std::chrono::duration<double>(Clock::now() - tc).count(), S.sep.iters - it0, S.sep.moves - mv0,
+                          s.evals - ev0, s.pairCount(), s.overlap());
+         if (res == SepResult::Feasible) {
+             s.poses(bestFeas);
+             lbest = s.usedLength();
+-            r = std::min(P.rMax, 1.5 * r);
++            if (!comp) r = std::min(P.rMax, 1.5 * r);   // compression follows its own schedule
+             fails = 0;
+             contFails = 0;
+-            ++S.shrinkOk;
++            ++(comp ? S.compressOk : S.shrinkOk);
+             if (hooks.onFeasible) hooks.onFeasible(s, lbest);
+             continue;
+         }
+@@ -143,6 +162,12 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
+             contFails = 0;   // preempted (share mode): adopt the better layout at the top of the loop
+             continue;
+         }
++        if (comp) {
++            ++S.compressFail;
++            // cNoDisrupt: no disrupt, no r change; the next attempt restores bestFeas and retries with
++            // the (by then smaller) scheduled ratio.
++            if (P.cNoDisrupt) continue;
++        }
+         ++S.shrinkFail;
+         if (P.failMode == 1) {
+             if (++contFails <= P.maxContFails) {
+@@ -194,6 +219,9 @@ struct Shared {
+     // restartStall (study prototype, ALGO §14): epoch counter; every worker restarts when it changes
+     std::atomic<int> epoch{0};
+     std::atomic<long long> epochStartNs{0};
++    // Params::compress (time mode): the N whose compression phase has started and when (guarded by m)
++    int compressN = -1;
++    long long compressT0Ns = 0;
+ };
+ 
+ long long nsSince(Clock::time_point t0) {
+@@ -267,6 +295,45 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
+         return true;
+     };
+ 
++    // Params::compress: shrink ratio of the compression phase for N now (<= 0: not compressing).
++    // Time mode: the phase starts for N (shared latch) at the first poll where the best length has not
++    // improved by >= kProgressFrac for cStall s, or where at most compressFrac of the phase-2 time is
++    // left; the ratio decays linearly from cShrinkStart (latch) to cShrinkEnd (phase-2 deadline).
++    // Iteration mode (cfg.iters > 0, reproducible): per worker, the phase starts when at most compressFrac
++    // of the worker's GLS iteration budget is left and the ratio decays over that remainder.
++    const Params& PP = cfg.params;
++    const long long p2StartNs = nsSince(cfg.t0);
++    const bool dlFinite = cfg.dl.end != place::Deadline::Clock::time_point::max();
++    const long long p2EndNs = dlFinite ? std::chrono::duration_cast<std::chrono::nanoseconds>(cfg.dl.end - cfg.t0).count() : 0;
++    auto lerpRatio = [&](double f) {
++        f = std::min(1.0, std::max(0.0, f));
++        return PP.cShrinkStart + (PP.cShrinkEnd - PP.cShrinkStart) * f;
++    };
++    auto compressRatio = [&](int N, int k, const long long* itersLeft) -> double {
++        if (cfg.iters > 0) {
++            const double win = PP.compressFrac * static_cast<double>(cfg.iters);
++            if (!(win > 0.0) || static_cast<double>(*itersLeft) > win) return 0.0;
++            return lerpRatio(1.0 - static_cast<double>(*itersLeft) / win);
++        }
++        const long long now = nsSince(cfg.t0);
++        std::lock_guard<std::mutex> lk(sh.m);
++        if (sh.solvedN.load() + 1 != N) return 0.0;   // stale N: about to be aborted
++        if (sh.compressN != N) {
++            const bool byStall =
++                PP.cStall > 0.0 && static_cast<double>(now - sh.lastProgressNs.load()) * 1e-9 >= PP.cStall;
++            const bool byTime =
++                dlFinite && static_cast<double>(p2EndNs - now) <= PP.compressFrac * static_cast<double>(p2EndNs - p2StartNs);
++            if (!byStall && !byTime) return 0.0;
++            sh.compressN = N;
++            sh.compressT0Ns = now;
++            if (cfg.verbose)
++                std::fprintf(stderr, "nest: phase2 compression N=%d (worker %d, %s) t=%.3f\n", N, k,
++                             byStall ? "stall" : "time", 1e-9 * now);
++        }
++        if (!dlFinite || p2EndNs <= sh.compressT0Ns) return PP.cShrinkStart;
++        return lerpRatio(static_cast<double>(now - sh.compressT0Ns) / static_cast<double>(p2EndNs - sh.compressT0Ns));
++    };
++
+     auto worker = [&](int k) {
+         const auto tw = Clock::now();
+         WorkerStats& W = ws[k];
+@@ -385,6 +452,7 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
+                         myBest = len;
+                         return true;
+                     };
++                if (PP.compress) hooks.compressRatio = [&]() { return compressRatio(N, k, &itersLeft); };
+                 std::optional<std::vector<validate::Placement>> lay = explore(st, start, cfg.params, rng, ctl, hooks, &W.ex);
+                 W.evals = st.evals;
+                 if (!lay) {
+@@ -430,6 +498,16 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
+     }
+     out.tEnd = since(cfg.t0);
+     out.n = sh.solvedN.load();
++    if (PP.compress && cfg.verbose) {
++        long long ok = 0, fail = 0;
++        for (const WorkerStats& w : ws) { ok += w.ex.compressOk; fail += w.ex.compressFail; }
++        std::fprintf(stderr, "nest: phase2 compression shrinks ok=%lld failed=%lld\n", ok, fail);
++    }
++    if (PP.contactMoves && cfg.verbose) {
++        long long trials = 0, wins = 0;
++        for (const WorkerStats& w : ws) { trials += w.ex.sep.contactTrials; wins += w.ex.sep.contactWins; }
++        std::fprintf(stderr, "nest: contact_moves trials=%lld incumbent_improvements=%lld\n", trials, wins);
++    }
+     for (const WorkerStats& w : ws) {
+         out.evals += w.evals;
+         out.iters += w.ex.sep.iters;
+diff --git a/solver/src/opt/explore.hpp b/solver/src/opt/explore.hpp
+index d5afa7e..f2f595e 100644
+--- a/solver/src/opt/explore.hpp
++++ b/solver/src/opt/explore.hpp
+@@ -22,6 +22,7 @@ namespace opt {
+ struct ExploreStats {
+     SepStats sep;
+     long long shrinkOk = 0, shrinkFail = 0, disrupts = 0, disruptOk = 0, adopted = 0;
++    long long compressOk = 0, compressFail = 0;   // shrink attempts made in the compression phase
+ };
+ 
+ struct ExploreHooks {
+@@ -29,7 +30,10 @@ struct ExploreHooks {
+     // Polled before every shrink attempt: true (and a layout of the same N, its policy and length)
+     // when the worker should continue from that layout instead (share mode).
+     std::function<bool(std::vector<validate::Placement>&, int&, double&)> adopt;
+-    int debug = -1;                           // >= 0: print one stderr line per separate() (worker id)
++    // Compression phase (Params::compress): polled before every shrink attempt; > 0 = the shrink ratio
++    // to use now (the phase is on), <= 0 = normal explore. Unset: never compress.
++    std::function<double()> compressRatio;
++    int debug = -1;                          // >= 0: print one stderr line per separate() (worker id)
+ };
+ 
+ // ALGO §5.6 for one N. `start` must be collision-free in colShape geometry inside [0, 3L] x [0, W]
+diff --git a/solver/src/opt/gls.cpp b/solver/src/opt/gls.cpp
+index 0a220ec..1a7aa99 100644
+--- a/solver/src/opt/gls.cpp
++++ b/solver/src/opt/gls.cpp
+@@ -107,6 +107,18 @@ void Searcher::searchPosition(int i) {
+     Cand cur{s_.eval(i, it.rs, it.p, kInf), &it.rs, it.p};
+     offer(cur, diam);
+     bool zero = !(cur.v > 0.0);
++    if (P_.contactMoves && !zero) {
++        s_.contactCandidates(i, contacts_);
++        double bestContact = cur.v;
++        for (geom::Vec2 p : contacts_) {
++            const double ub = worstTop();
++            const double v = s_.eval(i, it.rs, p, ub);
++            ++contactTrials_;
++            if (v < ub) offer({v, &it.rs, p}, diam);
++            if (v < bestContact) { bestContact = v; ++contactWins_; }
++            if (!(v > 0.0)) { zero = true; break; }
++        }
++    }
+     geom::AABB b;
+     for (int k = 0; k < P_.nDiv && !zero; ++k) {
+         const RotShape& rs = R[rng_.below(nr)];
+@@ -167,8 +179,9 @@ SepResult Searcher::separate(int nMax, Control& ctl, SepStats* st) {
+                     return SepResult::Stopped;
+                 }
+                 if (!s_.colliding(i)) continue;
++                const long long ct = contactTrials_, cw = contactWins_;
+                 searchPosition(i);
+-                if (st) ++st->moves;
++                if (st) { ++st->moves; st->contactTrials += contactTrials_ - ct; st->contactWins += contactWins_ - cw; }
+             }
+             s_.updateWeights(P_.mL, P_.mU, P_.mD);
+             if (st) ++st->iters;
+diff --git a/solver/src/opt/gls.hpp b/solver/src/opt/gls.hpp
+index a905e51..9a40c99 100644
+--- a/solver/src/opt/gls.hpp
++++ b/solver/src/opt/gls.hpp
+@@ -30,6 +30,7 @@ struct SepStats {
+     long long iters = 0;    // GLS iterations (one pass over the colliding items)
+     long long moves = 0;    // searchPosition calls
+     long long calls = 0;    // separate() calls
++    long long contactTrials = 0, contactWins = 0; // geometry-guided candidates / strictly improved incumbent
+     long long feasible = 0; // of which ended collision-free
+ };
+ 
+@@ -61,6 +62,8 @@ private:
+     int nTop_ = 0;
+     RotShape rot_[16];      // free-rotation scratch shapes (candidates + trial)
+     int nextRot_ = 0;
++    std::vector<geom::Vec2> contacts_;
++    long long contactTrials_ = 0, contactWins_ = 0;
+     std::vector<int> order_;
+     std::vector<Pose> best_;
+ };
+diff --git a/solver/src/opt/state.cpp b/solver/src/opt/state.cpp
+index 4558d70..128955e 100644
+--- a/solver/src/opt/state.cpp
++++ b/solver/src/opt/state.cpp
+@@ -25,6 +25,11 @@ bool setParam(Params& P, const std::string& kv) {
+     } catch (const std::exception&) {
+         return false;
+     }
++    if (k == "contactMoves") {
++        if (x != 0.0 && x != 1.0) return false;
++        P.contactMoves = static_cast<int>(x);
++        return true;
++    }
+     int* ints[] = {&P.nDiv, &P.nFoc, &P.nRefine, &P.cdMaxEval, &P.kMax, &P.nMaxExplore, &P.nMaxFinal, &P.shrinkMode, &P.failMode, &P.maxContFails, &P.startSort, &P.startTop, &P.maxSepIters, &P.restartMode, &P.appendStart};
+     const char* inames[] = {"nDiv", "nFoc", "nRefine", "cdMaxEval", "kMax", "nMaxExplore", "nMaxFinal", "shrinkMode", "failMode", "maxContFails", "startSort", "startTop", "maxSepIters", "restartMode", "appendStart"};
+     for (size_t i = 0; i < sizeof ints / sizeof ints[0]; ++i)
+@@ -34,6 +39,16 @@ bool setParam(Params& P, const std::string& kv) {
+     for (size_t i = 0; i < sizeof dbl / sizeof dbl[0]; ++i)
+         if (k == dnames[i]) { *dbl[i] = x; return true; }
+     if (k == "freeRot") { P.freeRot = x != 0; return true; }
++    // Compression phase (range-checked; an invalid value is rejected, main then fails with "bad --param").
++    if (!std::isfinite(x)) return false;
++    const bool flag = x == 0.0 || x == 1.0;
++    if (k == "compress") { if (!flag) return false; P.compress = static_cast<int>(x); return true; }
++    if (k == "cNoDisrupt") { if (!flag) return false; P.cNoDisrupt = static_cast<int>(x); return true; }
++    if (k == "cRot") { if (!flag) return false; P.cRot = static_cast<int>(x); return true; }
++    if (k == "compressFrac") { if (x < 0.0 || x > 1.0) return false; P.compressFrac = x; return true; }
++    if (k == "cShrinkStart") { if (!(x > 0.0 && x < 1.0)) return false; P.cShrinkStart = x; return true; }
++    if (k == "cShrinkEnd") { if (!(x > 0.0 && x < 1.0)) return false; P.cShrinkEnd = x; return true; }
++    if (k == "cStall") { if (x < 0.0) return false; P.cStall = x; return true; }
+     return false;
+ }
+ 
+@@ -233,6 +248,51 @@ void State::collidingItems(std::vector<int>& out) const {
+         if (!coll_[i].empty()) out.push_back(i);
+ }
+ 
++void State::contactCandidates(int i, std::vector<geom::Vec2>& out) const {
++    out.clear();
++    const Item& a = items_[i];
++    // Largest weighted conflicts, with stable item-id ties: no RNG changes when disabled.
++    std::vector<Pair> conflicts = coll_[i];
++    std::sort(conflicts.begin(), conflicts.end(), [&](const Pair& x, const Pair& y) {
++        const double sx = x.o * weight(i, x.j), sy = y.o * weight(i, y.j);
++        return sx != sy ? sx > sy : x.j < y.j;
++    });
++    struct Shift { geom::Vec2 d; double d2; };
++    std::vector<Shift> shifts;
++    const auto add = [&](geom::Vec2 d) {
++        const geom::Vec2 q = clampIfp(a.rs, a.p + d);
++        d = q - a.p;
++        const double d2 = geom::norm2(d);
++        if (d2 < 1e-12) return;
++        // Deduplicate near-identical clamped translations (mm tolerance).
++        for (const Shift& t : shifts) if (geom::norm2(t.d - d) < 1e-6) return;
++        shifts.push_back({d, d2});
++    };
++    for (size_t k = 0; k < std::min<size_t>(2, conflicts.size()); ++k) {
++        const Item& b = items_[conflicts[k].j];
++        const auto axis = [&](geom::Vec2 n) {
++            const double len = geom::norm(n);
++            if (!(len > 1e-12)) return;
++            n = n * (1.0 / len);
++            double amin = std::numeric_limits<double>::infinity(), amax = -amin;
++            double bmin = amin, bmax = -amin;
++            for (geom::Vec2 v : a.world.ring) { const double t = geom::dot(v, n); amin = std::min(amin,t); amax = std::max(amax,t); }
++            for (geom::Vec2 v : b.world.ring) { const double t = geom::dot(v, n); bmin = std::min(bmin,t); bmax = std::max(bmax,t); }
++            // Closed-ring touching counts as overlap: add 1e-4 mm clearance in search space.
++            add(n * (bmax - amin + 1e-4));
++            add(n * (bmin - amax - 1e-4));
++        };
++        axis({1,0}); axis({0,1});
++        for (const geom::Ring* ring : {&a.world.ring, &b.world.ring})
++            for (size_t e = 0; e < ring->size(); ++e) {
++                const geom::Vec2 d = (*ring)[(e+1) % ring->size()] - (*ring)[e];
++                axis({-d.y, d.x});
++            }
++    }
++    std::stable_sort(shifts.begin(), shifts.end(), [](const Shift& x, const Shift& y) { return x.d2 < y.d2; });
++    for (size_t k = 0; k < std::min<size_t>(8, shifts.size()); ++k) out.push_back(a.p + shifts[k].d);
++}
++
+ double State::overlap() const {
+     double z = 0.0;
+     for (int i = 0; i < size(); ++i)
+diff --git a/solver/src/opt/state.hpp b/solver/src/opt/state.hpp
+index d345275..50d4ff6 100644
+--- a/solver/src/opt/state.hpp
++++ b/solver/src/opt/state.hpp
+@@ -24,6 +24,9 @@ struct Params {
+     int kMax = 3, nMaxExplore = 50, nMaxFinal = 50;   // §5 says 200 / 100; tuned (ALGO §13.2, T4)
+     double mU = 2.0, mL = 1.2, mD = 0.95, eps = 0.01, r0 = 0.01, rMin = 0.001, rMax = 0.02;
+     bool freeRot = false;
++    // Geometry-guided GLS: projection-separation translations against current conflicts.
++    // 0 preserves the original random/CD search exactly; 1 enables up to 8 candidates/move.
++    int contactMoves = 0;
+     // Extensions (tuning; see ALGO §13). The defaults are the tuned configuration T5 of ALGO §13.2;
+     // §5 as written is nMaxExplore=200 nMaxFinal=100 failMode=0 impFrac=0 shareTol=0.
+     int shrinkMode = 0;        // 0: clamp items beyond the new length (§5.6); 1: shift items right of a random split
+@@ -48,9 +51,25 @@ struct Params {
+                                // (variant (k + epoch*T) mod 16, new seed)
+     int appendStart = 0;       // > 0: the last appendStart workers start N = n0+1 from the incumbent with one set
+                                // appended (see appendBack) instead of a phase-1 strip
++    // Compression phase (sparrow arXiv:2509.13329 Alg. 13), default off. Applies to the current unsolved N
++    // once normal explore stalls (cStall s without a >= 0.05 % gain) or when compressFrac of the phase-2
++    // time is left (then every later N is compressed from its start), whichever is first. With --iters (cfg.iters > 0) the trigger and the
++    // schedule use each worker's own iteration budget instead of the clock, so --threads 1 stays
++    // reproducible. Inside compression the shrink ratio decays linearly from cShrinkStart to cShrinkEnd over
++    // the window (trigger -> phase-2 deadline) and a failed shrink just reverts to the best feasible layout.
++    int compress = 0;              // 0/1
++    double compressFrac = 0.25;    // [0, 1]: fraction of the phase-2 budget (time or iters) reserved for it
++    double cShrinkStart = 0.0005;  // (0, 1): ratio at the start of the window (0.05 %)
++    double cShrinkEnd = 0.00001;   // (0, 1): ratio at the deadline (0.001 %)
++    int cNoDisrupt = 1;            // 1: a failed shrink reverts to the best feasible layout (no disrupt, no
++                                   // failMode retries); 0: failures use the normal failMode path
++    double cStall = 10.0;          // >= 0 s: stall trigger (0: only the compressFrac trigger)
++    int cRot = 0;                  // 1: coordinate descent also tries +-1 deg rotation steps (as --free-rot),
++                                   // only inside compression
+ };
+ 
+-// Set one Params field from "name=value" (tuning flag --param). False on an unknown name or value.
++// Set one Params field from "name=value" (tuning flag --param). False on an unknown name or value
++// (the compression knobs are range-checked: see Params).
+ bool setParam(Params&, const std::string& kv);
+ 
+ // Small, fast, deterministic RNG (splitmix64 stream).
+@@ -132,6 +151,10 @@ public:
+ 
+     bool colliding(int i) const { return !coll_[i].empty(); }
+     void collidingItems(std::vector<int>& out) const;
++    // Deterministic translations along edge normals of the two strongest current conflicts.
++    // Projections use the collision rings (also valid for concave polygons). Candidates still
++    // require eval(): separating one pair may introduce another or be clamped by the IFP.
++    void contactCandidates(int i, std::vector<geom::Vec2>& out) const;
+     long long pairCount() const { return pairs_; }
+     double overlap() const;          // z = sum over colliding pairs of o_ij (recomputed)
+     double maxPairOverlap() const;   // e_max
+diff --git a/solver/tests/test_main.cpp b/solver/tests/test_main.cpp
+index 7497b03..eba940b 100644
+--- a/solver/tests/test_main.cpp
++++ b/solver/tests/test_main.cpp
+@@ -1079,6 +1079,30 @@ void testOptState() {
+ }
+ 
+ void testOptSeparate() {
++    // New contact neighborhood: can separate without ANY random samples or CD.
++    {
++        const io::Problem pr = io::parseProblem(kTwoSquares);
++        opt::State s(pr, 0);
++        s.load({{0, 0.0, {30, 25}, 0}, {0, 0.0, {50, 25}, 0}}, 100.0);
++        opt::Params q;
++        CHECK(q.contactMoves == 0);
++        CHECK(!opt::setParam(q, "contactMoves=nan") && !opt::setParam(q, "contactMoves=0.5"));
++        CHECK(!opt::setParam(q, "contactMoves=-1") && !opt::setParam(q, "contactMoves=2"));
++        CHECK(opt::setParam(q, "contactMoves=1"));
++        q.nDiv = q.nFoc = q.cdMaxEval = 0;
++        std::vector<geom::Vec2> c, d;
++        s.contactCandidates(1,c); s.contactCandidates(1,d);
++        CHECK(!c.empty() && c == d && c.size() <= 8);
++        opt::Rng rng(123);
++        const uint64_t seed = rng.s;
++        opt::Searcher srch(s,q,rng);
++        srch.searchPosition(1);
++        CHECK(rng.s == seed); // geometric candidates do not consume RNG
++        CHECK(s.pairCount() == 0 && insideContainer(s));
++        auto pl = s.placements(); for (auto& x : pl) x.setId = 1;
++        CHECK(validate::check(pr,pl).ok);
++        s.contactCandidates(1,c); CHECK(c.empty());
++    }
+     const io::Problem pr = io::parseProblem(kTwoSquares);
+     opt::Params P;
+     // feasible: two overlapping squares in a 100 x 50 container get separated
+@@ -1206,8 +1230,12 @@ void testOptExplore() {
+     }
+     CHECK(st.sep.iters >= 1);
+     // improve(): one worker, iteration budget, reproducible, never below phase 1, every publish validated
+-    auto runImprove = [&](std::vector<std::vector<validate::Placement>>* pubs) {
++    auto runImprove = [&](std::vector<std::vector<validate::Placement>>* pubs, bool compress = false) {
+         opt::ImproveConfig ic;
++        if (compress) {
++            CHECK(opt::setParam(ic.params, "compress=1"));
++            CHECK(opt::setParam(ic.params, "compressFrac=0.5"));
++        }
+         ic.threads = 1;
+         ic.seed = 3;
+         ic.iters = 150;
+@@ -1232,6 +1260,19 @@ void testOptExplore() {
+         for (size_t i = 0; same && i < pa[k].size(); ++i) same = pa[k][i].p == pb[k][i].p && pa[k][i].theta == pb[k][i].theta;
+         CHECK(same);
+     }
++    // compression phase (iteration mode): reproducible, never below phase 1, publishes validated
++    std::vector<std::vector<validate::Placement>> pc, pd;
++    const auto rc = runImprove(&pc, true);
++    const auto rd = runImprove(&pd, true);
++    CHECK(rc.n >= p1.n && rc.n == rd.n && rc.iters == rd.iters && rc.evals == rd.evals && pc.size() == pd.size());
++    // compression params are range-checked
++    opt::Params q;
++    CHECK(!opt::setParam(q, "compress=2") && !opt::setParam(q, "cRot=-1") && !opt::setParam(q, "cNoDisrupt=0.5"));
++    CHECK(!opt::setParam(q, "compressFrac=1.5") && !opt::setParam(q, "compressFrac=-0.1"));
++    CHECK(!opt::setParam(q, "cShrinkStart=0") && !opt::setParam(q, "cShrinkEnd=1") && !opt::setParam(q, "cShrinkEnd=nan"));
++    CHECK(!opt::setParam(q, "cStall=-1"));
++    CHECK(q.compress == 0 && q.compressFrac == 0.25 && q.cShrinkStart == 0.0005 && q.cShrinkEnd == 0.00001);
++    CHECK(opt::setParam(q, "cShrinkEnd=0.0001") && q.cShrinkEnd == 0.0001);
+     std::printf("    explore set_000119 N=%d from %.1f: %zu feasible lengths, last %.1f, %lld GLS iters; "
+                 "improve(1 worker, 150 iters) n=%d (phase 1 %d), %lld evals\n",
+                 p1.n + 1, a.second.empty() ? 0.0 : a.second.front(), a.second.size(),

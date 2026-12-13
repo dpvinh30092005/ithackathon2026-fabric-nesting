@@ -107,6 +107,18 @@ void Searcher::searchPosition(int i) {
     Cand cur{s_.eval(i, it.rs, it.p, kInf), &it.rs, it.p};
     offer(cur, diam);
     bool zero = !(cur.v > 0.0);
+    if (P_.contactMoves == 2 && !zero) {
+        s_.forceCandidates(i, contacts_);
+        double bestForce = cur.v;
+        for (geom::Vec2 p : contacts_) {
+            const double ub = worstTop();
+            const double v = s_.eval(i, it.rs, p, ub);
+            ++contactTrials_;
+            if (v < ub) offer({v, &it.rs, p}, diam);
+            if (v < bestForce) { bestForce = v; ++contactWins_; }
+            if (!(v > 0.0)) { zero = true; break; }
+        }
+    }
     geom::AABB b;
     for (int k = 0; k < P_.nDiv && !zero; ++k) {
         const RotShape& rs = R[rng_.below(nr)];
@@ -133,6 +145,22 @@ void Searcher::searchPosition(int i) {
     int bi = 0;
     for (int k = 1; k < nTop_; ++k)
         if (top_[k].v < top_[bi].v) bi = k;
+    // Preserve successful baseline moves. Geometry is an escape neighborhood only when
+    // all original random samples + CD failed to improve the current pose.
+    if (P_.contactMoves == 1 && cur.v > 0.0 && !(top_[bi].v < cur.v)) {
+        s_.contactCandidates(i, contacts_);
+        double bestContact = cur.v;
+        for (geom::Vec2 p : contacts_) {
+            const double v = s_.eval(i, it.rs, p, bestContact);
+            ++contactTrials_;
+            if (v < bestContact) {
+                bestContact = v;
+                ++contactWins_;
+                top_[bi] = {v, &it.rs, p};
+            }
+            if (!(v > 0.0)) break;
+        }
+    }
     const Cand& best = top_[bi];
     if (best.rs != &it.rs || best.p != it.p) {
         if (best.v < cur.v) s_.move(i, *best.rs, best.p);
@@ -167,8 +195,9 @@ SepResult Searcher::separate(int nMax, Control& ctl, SepStats* st) {
                     return SepResult::Stopped;
                 }
                 if (!s_.colliding(i)) continue;
+                const long long ct = contactTrials_, cw = contactWins_;
                 searchPosition(i);
-                if (st) ++st->moves;
+                if (st) { ++st->moves; st->contactTrials += contactTrials_ - ct; st->contactWins += contactWins_ - cw; }
             }
             s_.updateWeights(P_.mL, P_.mU, P_.mD);
             if (st) ++st->iters;
