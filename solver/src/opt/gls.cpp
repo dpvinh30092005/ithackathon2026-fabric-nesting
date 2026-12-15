@@ -1,4 +1,7 @@
 #include "opt/gls.hpp"
+#ifdef DIRECTIONAL_OBSERVE
+#include "directional_profile.hpp"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -97,6 +100,10 @@ void Searcher::refine(int i, Cand& c) {
 }
 
 void Searcher::searchPosition(int i) {
+#ifdef DIRECTIONAL_OBSERVE
+    auto* obs=p0::active;
+    if (obs) obs->switchPhase(0);
+#endif
     const Item& it = s_.item(i);
     const int t = it.rs.type;
     const double diam = it.rs.local.diam;
@@ -128,12 +135,22 @@ void Searcher::searchPosition(int i) {
         if (v < ub) offer({v, &rs, p}, diam);
         if (!(v > 0.0)) zero = true;
     }
+#ifdef DIRECTIONAL_OBSERVE
+    if (obs) obs->switchPhase(1);
+#endif
     if (!zero)
         for (int k = 0; k < nTop_; ++k) refine(i, top_[k]);
     int bi = 0;
     for (int k = 1; k < nTop_; ++k)
         if (top_[k].v < top_[bi].v) bi = k;
     const Cand& best = top_[bi];
+#ifdef DIRECTIONAL_OBSERVE
+    if (obs) {
+        obs->switchPhase(-1);
+        obs->record(cur.v,best.v);
+    }
+    p0::Timer commit(obs?&obs->change:nullptr);
+#endif
     if (best.rs != &it.rs || best.p != it.p) {
         if (best.v < cur.v) s_.move(i, *best.rs, best.p);
     }
@@ -141,6 +158,11 @@ void Searcher::searchPosition(int i) {
 }
 
 SepResult Searcher::separate(int nMax, Control& ctl, SepStats* st) {
+#ifdef DIRECTIONAL_OBSERVE
+    auto* obs=p0::active;
+    p0::Snapshot snap{};
+    if (obs) { ++obs->call; obs->iteration=obs->stagnant=0; }
+#endif
     s_.clearWeights();
     if (st) ++st->calls;
     if (s_.pairCount() == 0) {
@@ -155,6 +177,9 @@ SepResult Searcher::separate(int nMax, Control& ctl, SepStats* st) {
         int noImp = 0;
         bool improved = false;
         while (noImp < nMax) {
+#ifdef DIRECTIONAL_OBSERVE
+            if (obs) ++obs->iteration;
+#endif
             s_.collidingItems(order_);
             if (order_.empty()) {
                 if (st) ++st->feasible;
@@ -167,7 +192,30 @@ SepResult Searcher::separate(int nMax, Control& ctl, SepStats* st) {
                     return SepResult::Stopped;
                 }
                 if (!s_.colliding(i)) continue;
+#ifdef DIRECTIONAL_OBSERVE
+                int category=obs && obs->completed ? obs->select(s_.pairCount()) : -1;
+                if (category>=0) {
+                    p0::Timer clock(&obs->observation);
+                    obs->captured[category]=true;
+                    snap={category,obs->call,obs->iteration,
+                          int(std::find(order_.begin(),order_.end(),i)-order_.begin()),
+                          i,s_.policy(),strikes,noImp,nMax,obs->moves+1,s_.evals,s_.pairCount(),rng_.s,
+                          s_.Lc(),s_.problem().W,s_.overlap(),zbest,improved,
+                          order_,best_,s_.placements(),p0::weights(s_)};
+                }
+#endif
                 searchPosition(i);
+#ifdef DIRECTIONAL_OBSERVE
+                if (category>=0) {
+                    p0::Timer clock(&obs->observation);
+                    snap.initial=obs->initial;
+                    snap.result=obs->result;
+                    snap.after={s_.item(i).rs.theta,s_.item(i).p};
+                    snap.rngAfter=rng_.s;
+                    snap.evalsAfter=s_.evals;
+                    obs->completed(s_,snap);
+                }
+#endif
                 if (st) ++st->moves;
             }
             s_.updateWeights(P_.mL, P_.mU, P_.mD);
@@ -178,6 +226,9 @@ SepResult Searcher::separate(int nMax, Control& ctl, SepStats* st) {
                 return SepResult::Feasible;
             }
             const double z = s_.overlap();
+#ifdef DIRECTIONAL_OBSERVE
+            if (obs) obs->stagnant=z<zbest*(1.0-P_.impFrac)?0:obs->stagnant+1;
+#endif
             if (z < zbest) {
                 // the best state is always kept; only a clear improvement resets the counter
                 const bool clear = z < zbest * (1.0 - P_.impFrac);

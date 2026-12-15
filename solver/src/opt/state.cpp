@@ -1,4 +1,7 @@
 #include "opt/state.hpp"
+#ifdef DIRECTIONAL_OBSERVE
+#include "directional_profile.hpp"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -6,6 +9,16 @@
 #include <stdexcept>
 
 #include "geom/polygon.hpp"
+
+#ifdef PENALTY_SCREEN
+namespace screen {
+void start(const opt::State&,int,const opt::RotShape&,geom::Vec2,double);
+void visit(int);
+void hit(double,double,size_t);
+void exact(size_t);
+void complete(const opt::State&,int);
+}
+#endif
 
 namespace opt {
 
@@ -78,6 +91,9 @@ State::State(const io::Problem& pr, int policy) : pr_(pr) {
 }
 
 void State::setPolicy(int policy) {
+#ifdef DIRECTIONAL_OBSERVE
+    p0::Timer timer(p0::active?&p0::active->rotation:nullptr);
+#endif
     policy_ = policy;
     table_.assign(pr_.types.size(), {});
     for (size_t t = 0; t < pr_.types.size(); ++t) {
@@ -111,6 +127,9 @@ void State::translateInto(collide::Shape& dst, const collide::Shape& local, geom
 }
 
 void State::load(const std::vector<validate::Placement>& pls, double Lc) {
+#ifdef DIRECTIONAL_OBSERVE
+    p0::Timer timer(p0::active?&p0::active->load:nullptr);
+#endif
     Lc_ = Lc;
     const int n = static_cast<int>(pls.size());
     items_.assign(n, Item{});
@@ -134,6 +153,9 @@ void State::load(const std::vector<validate::Placement>& pls, double Lc) {
             if (j <= i) continue;
             if (!collide::collide(items_[i].world, items_[j].world)) continue;
             const double o = collide::overlapProxy(items_[i].world, items_[j].world);
+#ifdef PENALTY_SCREEN
+            screen::exact(items_[i].world.poles.size()*items_[j].world.poles.size());
+#endif
             coll_[i].push_back({j, o});
             coll_[j].push_back({i, o});
             ++pairs_;
@@ -176,19 +198,77 @@ void State::beginMove(int i) {
 }
 
 void State::endMove(int i) {
+#ifdef PENALTY_SCREEN
+    screen::complete(*this,i);
+#endif
     for (const WPair& e : w_[i]) wDense_[e.j] = 1.0;
 }
 
 double State::eval(int i, const RotShape& rs, geom::Vec2 p, double ub) {
     ++evals;
+#ifdef PENALTY_SCREEN
+    screen::start(*this,i,rs,p,ub);
+#endif
+#ifdef DIRECTIONAL_OBSERVE
+    auto* obs=p0::active;
+    auto* phase=obs && obs->phase>=0 ? &obs->phases[obs->phase] : nullptr;
+    if (phase) {
+        ++phase->count;
+        if (obs->pending) obs->finishGap(p0::Clock::now());
+        // Sample one in 64 by a fixed hash of the evaluation ordinal.
+        // This stream is independent of all optimizer random draws.
+        if ((uint64_t(evals)*0x9e3779b97f4a7c15ULL >> 58)==0) {
+            auto a=p0::Clock::now();
+            translateInto(cand_,rs.local,p);
+            auto b=p0::Clock::now();
+            grid_->query(cand_.box,near_);
+            auto c=p0::Clock::now();
+            ++phase->samples;
+            phase->neighbours+=near_.size();
+            double sum=0, narrow=0, penalty=0;
+            for (int j:near_) {
+                if (j==i) continue;
+                const auto& o=items_[j].world;
+                ++phase->tests;
+                auto t=p0::Clock::now();
+                bool hit=collide::collide(cand_,o);
+                auto u=p0::Clock::now();
+                narrow+=p0::ms(t,u);
+                if (!hit) continue;
+                ++phase->hits;
+                sum+=wDense_[j]*collide::overlapProxy(cand_,o);
+                penalty+=p0::ms(u);
+                if (sum>=ub) { ++phase->exits; break; }
+            }
+            auto end=p0::Clock::now();
+            phase->transform+=p0::ms(a,b);
+            phase->grid+=p0::ms(b,c);
+            phase->collision+=narrow;
+            phase->penalty+=penalty;
+            phase->other+=p0::ms(c,end)-narrow-penalty;
+            obs->gapStart=end;
+            obs->pending=true;
+            return sum;
+        }
+    }
+#endif
     translateInto(cand_, rs.local, p);
     grid_->query(cand_.box, near_);
     double sum = 0.0;
     for (int j : near_) {
         if (j == i) continue;
         const collide::Shape& o = items_[j].world;
+#ifdef PENALTY_SCREEN
+        screen::visit(j);
+#endif
         if (!collide::collide(cand_, o)) continue;
         sum += wDense_[j] * collide::overlapProxy(cand_, o);
+#ifdef PENALTY_SCREEN
+        screen::hit(wDense_[j],sum,cand_.poles.size()*o.poles.size());
+#endif
+#ifdef DIRECTIONAL_OBSERVE
+        if (phase && sum >= ub) ++phase->exits;
+#endif
         if (sum >= ub) return sum;
     }
     return sum;
@@ -211,6 +291,9 @@ void State::addPairs(int i) {
         if (j == i) continue;
         if (!collide::collide(it.world, items_[j].world)) continue;
         const double o = collide::overlapProxy(it.world, items_[j].world);
+#ifdef PENALTY_SCREEN
+        screen::exact(it.world.poles.size()*items_[j].world.poles.size());
+#endif
         coll_[i].push_back({j, o});
         coll_[j].push_back({i, o});
         ++pairs_;
@@ -266,6 +349,9 @@ double State::weight(int i, int j) const {
 }
 
 void State::updateWeights(double mL, double mU, double mD) {
+#ifdef DIRECTIONAL_OBSERVE
+    p0::Timer timer(p0::active?&p0::active->weights:nullptr);
+#endif
     const double emax = maxPairOverlap();
     // decay stored weights of pairs that do not collide now (each pair once, from its lower index)
     for (int i = 0; i < size(); ++i) {
@@ -302,6 +388,9 @@ void State::poses(std::vector<Pose>& out) const {
 }
 
 void State::restore(const std::vector<Pose>& ps) {
+#ifdef DIRECTIONAL_OBSERVE
+    p0::Timer timer(p0::active?&p0::active->restore:nullptr);
+#endif
     RotShape tmp;
     for (int i = 0; i < size(); ++i) {
         const Item& it = items_[i];

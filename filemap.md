@@ -12,6 +12,8 @@
 - `experiments/csharp/src/` — .NET 8 geometry, checkpoints and constructive solver. Use `input.json output.json [--safe-only] [--threads 2] [--seed 1] [--time 60]`, `--inspect input.json` or `--validate input.json layout.json`. Use `-` for stdout. Construction shares a 12-second cutoff from process entry in the 60-second configuration.
 - `experiments/csharp/bench/phase2.py` — replays the pinned 30 inputs with four concurrent processes and saves paired per-file scores, validator results and profile counters under `runs/`. Use `--safe-only` to measure the initial constructor independently.
 - `experiments/csharp/tests/` — geometry, pinned-input, clearance and checkpoint tests. Run `dotnet test tests/Nesting.Tests.csproj -c Release` from `experiments/csharp/`. The pinned suite reads `runs/audit-fd5ae264.zip` or the path in `NEST_AUDIT_ZIP`.
+- `experiments/sparrow-e0/` — isolated, locked Rust fixed-container separation worker and geometry/separation contract tests. [E0-A setup and verification](experiments/sparrow-e0/README.md) covers offline builds, limits and evidence.
+- `experiments/csharp/src/Sparrow*.cs`, `experiments/csharp/tests/SparrowExperimentTests.cs` — opt-in `--phase e0-sparrow` process adapter, original-vector validation boundary and contract tests. The normal constructor remains the default.
 
 - `README.md` — build/run/check instructions, headline results (public face of the repo)
 - `CLAUDE.md` — commands and rules for agents
@@ -68,3 +70,14 @@
 - `.gitattributes` — LF everywhere, CRLF for `.ps1`
 - `data/raw/` — training dataset (gitignored)
 - `out/`, `runs/` — solver outputs and bench runs (gitignored)
+
+### D1-A isolated research
+
+- `solver/src/opt/joint_constraints.{hpp,cpp}` and `joint_compact.{hpp,cpp}` — displacement graph, contact windows and isolated candidate validation
+- `solver/tests/test_joint_compact.cpp` — mathematical, geometric and cancellation fixtures
+- `research/joint_compact.cpp` and [experiment record](research/joint_compact.md) — reference snapshot capture and matched GLS evaluation, closed without promotion
+
+### D2-P0 isolated profiling
+
+- `research/directional_profile.{hpp,cpp}` and [measurement report](research/directional_profile.md) — baseline timing, weighted event replay and offline translation probes
+- `solver/tests/test_directional_profile.cpp` — P01–P08 fixtures for observation and replay
