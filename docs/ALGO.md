@@ -1667,6 +1667,20 @@ python research/p2c_compare.py p2c200x100_small_s1 --ref p2c200x100_base_s1
 Switching it on is then a four-number change of `opt::Params` (`r0`, `rMax`, `rMin`,
 `maxContFails`), followed by `nest_tests`.
 
+**100 s gate on the 200-file slice (2026-12-16, done).** Commands above, `p2c_proto2` (= commit
+`02dbe1f`), runs `runs/20261216-072303_p2c200x100_base_s1` and `runs/20261216-091217_p2c200x100_small_s1`:
+
+| run | total WA | sets | dWA | sets gained / lost | dWAc ± se | excess | invalid |
+|---|---|---|---|---|---|---|---|
+| base | 368.000 | 3696 | — | — | — | 3.66 % | 0 |
+| small | 368.170 | 3696 | +0.17 | 6 / 6 | −5.41 ± 0.72 | 3.25 % | 0 |
+
+Small compresses further again (WAc −5.4 × 10⁶, mean excess 3.66 → 3.25 %) but on 200 files at
+100 s that extra length does not turn into sets: 6 gained, 6 lost, total WA +0.17 × 10⁶. The 4 / 0
+of the 50-file run was noise. **Decision stands: defaults unchanged**; small stays a `--param`
+option. Compressing a few tenths of a percent further does not reach the next set (mean excess
+3.25 %); a gain would need a step of ≥ 3 % in packing density, not a different step schedule.
+
 **Tests.** `nest_tests`: 55 040 checks, 0 failed (new groups `opt_step0`, 16 checks, and
 `opt_compress`, 199 checks: `splitCost` equals the overlap after `shrinkAt` on 60 random splits
 and its early exit holds; explore with splitMode 1 and 2 keeps every feasible state inside the
