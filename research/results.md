@@ -476,3 +476,89 @@ Start diversity on single files (n per run; "default" = the 8 runs with default 
 
 set_000463 = 11 and set_000194 = 30 again in the 60 s run. Seed 12: 2 files better / 2 worse;
 seed 13: 1 / 1.
+
+## 10. GeoNest-style failure-aware repair (ALGO §14.13), 2026-12-14
+
+Binaries: `runs/bin/fa_base` (HEAD 434f6bc) and `runs/bin/fa_proto1` (HEAD + the prototype). With
+`faMode=0` the prototype writes byte-identical outputs (`--threads 1 --iters 400 --seed 7` on
+set_000119, `--iters 3000 --seed 3` on set_000987, `cmp`; the same check passes on the working tree
+with the other §14.14 changes, before vs after adding the prototype). Every run:
+`bench.py ... --jobs 4 -- --threads 4 --time 20`; 0 invalid files and 0 timeouts in all of them.
+Comparison: `research/fa_compare.py` (total WA, sets, files better / worse, excess = best length of
+the first unsolved N / L − 1, per-file L). Another worker's benches (2 jobs × 4 threads) overlapped
+fa_base_s11, fa9_s11 and part of fa9r0_s11, the synthetic runs fa9p2_synth / fa9r0p2_synth, and
+fa_base_s14 / fa9p2_s14, so phase-2 evaluations per run vary by up to ±25 % between runs.
+"fa share" = repair time / phase-2 worker time; targets / direct / released (tries) / solved from the
+solver's `nest: phase2 fa ...` line summed over files (solved = repair calls that left no colliding pair).
+
+Configurations (`--param`): `fa9` = `faMode=9` (bits 1 + 8: after a failed `separate` and inside
+`separate` at each new lowest pair count ≤ 6; full move with pockets and release); `fa9r0` = same,
+`faRelease=0` (only the NFP insertion of the target, nothing released); `p2` = `faMaxPairs=2`;
+`fa1` = `faMode=1` (after a failed `separate` only); `fa4` = `faMode=4` (pocket kick instead of
+`disrupt`).
+
+### 10.1 Tuning sample (`--sample 50 --sample-seed 11`)
+
+| run | config | sets | total WA | ΔWA vs fa_base_s11 | excess | fa share | targets / direct / released (tries) / solved |
+|---|---|---|---|---|---|---|---|
+| `20261214-125255_fa_base_s11` | defaults | 936 | 9.8462e7 | 0 | 3.69 % | — | — |
+| `20261214-133953_fa_base_s11b` | defaults (repeat) | 934 | 9.8939e7 | +4.76e5 | 3.50 % | — | — |
+| `20261214-125650_fa9_s11` | fa9 | **929** | **1.0054e8** | **+2.07e6** | 3.99 % | 35.7 % | 4688 / 597 / 65 (13 731) / 37 |
+| `20261214-130046_fa9r0_s11` | fa9r0 | 933 | 9.9416e7 | +9.54e5 | 3.74 % | 28.0 % | 9870 / 858 / — / 33 |
+| `20261214-130847_fa9p2_s11` | fa9 p2 | 933 | 9.9448e7 | +9.85e5 | 3.63 % | 12.4 % | 1432 / 125 / 26 (4 567) / 53 |
+| `20261214-134742_fa9p2_s11b` | fa9 p2 (repeat) | 935 | 9.8742e7 | +2.79e5 | 3.82 % | 11.9 % | 1442 / 125 / 33 (4 652) / 52 |
+| `20261214-130454_fa9r0p2_s11` | fa9r0 p2 | 935 | 9.8774e7 | +3.11e5 | 3.70 % | 5.7 % | 1635 / 133 / — / 35 |
+| `20261214-134348_fa9r0p2_s11b` | fa9r0 p2 (repeat) | 935 | 9.8742e7 | +2.79e5 | 3.83 % | 6.2 % | 1484 / 141 / — / 41 |
+| `20261214-131241_fa1_s11` | fa1 | 937 | 9.8001e7 | −4.62e5 | 3.82 % | 1.5 % | 283 / 7 / 1 (1 004) / 0 |
+| `20261214-131635_fa4_s11` | fa4 | 936 | 9.8313e7 | −1.50e5 | 3.59 % | — | 78 kicks |
+
+Excess is over the 48 files that have it in every run of the table. Default band on this sample at
+20 s, now 7 runs (base20a/b/c, T5, T5b, fa_base_s11, fa_base_s11b): **934–939 sets, total WA
+9.749e7–9.894e7**, excess 3.50–3.75 %. Files that changed n against fa_base_s11: fa9 lost 092, 194,
+462, 520, 573, 799, 911 (each a base gain at 4–17 s); every other run only moves the known flip
+files (042, 092, 405, 520, 573, 630, 799, 875, 911).
+
+Feasible `separate` results per run (GLS + repair; the in-`separate` repairs are counted here) and
+GLS iterations: fa_base_s11 125 / 127 k, fa_base_s11b 122 / 116 k, fa9 85 / 71 k, fa9r0 116 / 116 k,
+fa9p2 128 / 123 k and 133 / 128 k, fa9r0p2 123 / 143 k and 123 / 119 k, fa1 128 / 154 k, fa4 126 /
+140 k. The repairs complete 33–53 separations per run, but the number of successful shrink steps
+stays at the base level: they replace GLS successes rather than add to them.
+
+### 10.2 Fresh sample (`--sample-seed 14`)
+
+| run | config | sets | total WA | ΔWA | excess | fa share | targets / direct / released (tries) / solved |
+|---|---|---|---|---|---|---|---|
+| `20261214-133200_fa_base_s14` | defaults | 1009 | 9.4687e7 | 0 | 3.52 % | — | — |
+| `20261214-133556_fa9p2_s14` | fa9 p2 | 1008 | 9.5149e7 | +4.62e5 | 3.67 % | 13.2 % | 1204 / 132 / 28 (3 673) / 40 |
+
+One file changed (set_000630, −1).
+
+### 10.3 Held-out synthetic set (`--data data/synth --all`, 60 files; 41 with n ≥ 1 in fa_base_synth)
+
+| run | config | sets (n ≥ 1 files) | total WA (n ≥ 1 files) | ΔWA | same-n0 subset (39 files): sets / ΔWA | fa share |
+|---|---|---|---|---|---|---|
+| `20261214-132032_fa_base_synth` | defaults | 161 | 1.3558e8 | 0 | 151 / 0 | — |
+| `20261214-123427_synth_base` (orchestrator, HEAD build) | defaults | 162 | 1.3536e8 | −2.17e5 | 155 / −4.66e6 | — |
+| `20261214-132419_fa9p2_synth` | fa9 p2 | 154 | 1.4432e8 | +8.74e6 | 149 / +1.86e6 | 8.3 % |
+| `20261214-132810_fa9r0p2_synth` | fa9r0 p2 | 160 | 1.4211e8 | +6.53e6 | 155 / −3.53e5 | 4.3 % |
+
+* The losses of the two prototype runs outside the same-n0 subset (set_003_d_hivert, set_012_d_hivert)
+  are phase-1 losses: phase 1 found n0 = 0 within its 12 s cap because NFPs of the high-vertex pieces
+  took 1.7 s each instead of 0.7 s under the concurrent bench; the prototype only changes phase 2.
+* On the files whose phase-1 n is the same in all four runs, two default runs differ by 4 sets
+  (151 vs 155); fa9 p2 has 149, fa9r0 p2 155. The synthetic set cannot resolve an effect of this size.
+* Synthetic files have few pieces (n ≤ 15 sets), so `separate` often ends with ≤ 2 pairs and the
+  repair runs often (8 500–9 800 calls per run); release yield 92 / 71 027 tries (0.13 %), direct
+  insertion 251–324 of 19 519–22 279 targets.
+
+### 10.4 Yield, cost, failure states
+
+* `NEST_DEBUG` on set_000060 / set_000457 (tuning sample, 4 threads): one `separate` call at a
+  failing length takes 3–20 s and ends with 1–29 colliding pairs, most often 7–20; only about a third
+  of the failures end with ≤ 6 pairs.
+* Step 0 (NFP insertion of the target into any hole of [0, ℓtry]) resolves 8.7–13 % of the targets
+  at ~0.08 s per target (a full-strip NFP region scan per policy angle). Release-and-repack succeeds
+  in 0.47–0.76 % of the tries on training files. Pocket extraction (Clipper union of all
+  `colShape`s, 2 mm closing, difference) costs 0.1–0.3 s per extraction on 500–1000 pieces and finds
+  60–80 eligible pockets (≥ 0.3 × the target's area) per target, so pockets are plentiful; what fails
+  is re-placing the released blockers, which need holes as large as themselves.

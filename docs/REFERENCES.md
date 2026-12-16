@@ -21,6 +21,7 @@ Crossref and arXiv IDs against arXiv on 2026-12-12. Details of how each idea is 
 | Overlap minimisation with moves along one axis | J. Egeblad, B. K. Nielsen, A. Odgaard. *Fast neighborhood search for two- and three-dimensional nesting problems.* European Journal of Operational Research 183(3):1249–1266, 2007. | [doi:10.1016/j.ejor.2005.11.063](https://doi.org/10.1016/j.ejor.2005.11.063) |
 | GLS for overlap minimisation in strip packing | S. Umetani, M. Yagiura, S. Imahori, T. Imamichi, K. Nonobe, T. Ibaraki. *Solving the irregular strip packing problem via guided local search for overlap minimization.* International Transactions in Operational Research 16(6):661–683, 2009. | [doi:10.1111/j.1475-3995.2009.00707.x](https://doi.org/10.1111/j.1475-3995.2009.00707.x) |
 | Position search by coordinate descent | I. Loshchilov, M. Schoenauer, M. Sebag. *Adaptive coordinate descent.* Proc. GECCO 2011, pp. 885–892. | [doi:10.1145/2001576.2001697](https://doi.org/10.1145/2001576.2001697) |
+| Failure-aware release-and-repack of the pieces GLS cannot separate (prototype `--param faMode`, off by default; ALGO §14.13). We use the neighbourhood generation with a fixed score (their FA-LNS-Score), not the learned selector | Z. Du, H. Zhang, L. Yang, S. Xu, B. Zhang. *GeoNest: Learning to select failure-aware neighborhoods for the irregular knapsack problem in a circular container.* arXiv, 2026 (arXiv ID checked on 2026-12-14). | [arXiv:2609.38863](https://arxiv.org/abs/2609.38863) |
 
 ## Geometry tools
 

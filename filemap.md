@@ -19,18 +19,19 @@
 - `scripts/build.ps1` — configure + build Release (Ninja, CLion MinGW) into `build/`
 - `CMakeLists.txt` — targets `nest`, `nest_tests`, static lib `clipper2`; binaries + `libwinpthread-1.dll` to `build/`
 - `solver/src/main.cpp` — CLI entry: phase 1 portfolio → validated publish → phase 2 `opt::improve` (strict validate before each write), watchdog, summary line
-- `solver/src/geom/` — vec, polygon ops (area, centroid, distance, point-in-polygon), safe miter offset + outward simplification (`offset`), inscribed poles
+- `solver/src/geom/` — vec, polygon ops (area, centroid, distance, point-in-polygon), safe miter offset + outward simplification with optional vertex cap (`offset`), inscribed poles
+- `solver/src/geom/fit` — rotated-bbox extent, `fitSlack`, `scanFit` (fallback angle for a piece that fits the sheet at no policy angle; Lipschitz proof that it fits at no angle), ALGO §14.14
 - `solver/src/collide/` — placed `Shape`, `collide()` (AABB → poles → filtered edges → containment), pole-based `overlapProxy` (phase-2 hot loop), uniform `Grid` (not thread-safe)
 - `solver/src/validate/` — strict validator (gap ≥ 1.0001 on original shapes, rigid-fit self-check, bounds, sets) + `dropViolatingSets`
-- `solver/src/io/problem` — input model: per-type orig/col/nfp shapes, angle policies, A_set, ub, ub_gap
+- `solver/src/io/problem` — input model: per-type orig/col/nfp shapes (nfpShape capped at 48 vertices), angle policies + fallback angles, `noFit` (ub_gap = 0), A_set, ub, ub_gap, `coarseCopy` (convex ≤ 12-vertex shapes)
 - `solver/src/io/layout` — write output JSON (%.12f) and parse it back for `--validate`
 - `solver/src/place/deadline.hpp` — shared `Deadline` (steady_clock + cancel flag)
 - `solver/src/place/nfp` — `Kinds` (type × angle), NFP via staged Minkowski union, thread-safe lazy `NfpCache`
 - `solver/src/place/blf` — `Layout`, NFP bottom-left-fill with incremental strip regions, `assignSets`
-- `solver/src/place/portfolio` — 16 variants, per-variant N-search, `runPortfolio` (keeps strip layouts for phase 2)
+- `solver/src/place/portfolio` — 16 variants, per-variant N-search, `runPortfolio` (keeps strip layouts for phase 2; one-set floors on coarse and exact shapes first, coarse N-search on heavy inputs, ALGO §14.14)
 - `solver/src/opt/state` — phase-2 `State` (pieces in a strip, overlap weights), `Params` + `setParam` (`--param k=v`), deterministic `Rng`
 - `solver/src/opt/gls` — `searchPosition` (sampling + coordinate descent), `separate` (guided local search until overlap-free)
-- `solver/src/opt/explore` — strip-shrink explorers, `improve` (multi-thread workers, sharing, stall), publishes N via callback
+- `solver/src/opt/explore` — strip-shrink explorers, `improve` (multi-thread workers, sharing, stall), publishes N via callback; GeoNest-style failure-aware repair prototype `faRepair` / `faKick` (NFP `Inserter`, pockets), off by default (`--param faMode`, ALGO §14.13)
 - `solver/tests/test_main.cpp` — C++ unit tests (`nest_tests`), grouped by module
 - `tools/tests/layout_gen.py`, `tools/tests/test_cpp_validator.py` — random layouts; C++ validator vs checker.py agreement
 - `solver/third_party/Clipper2/` — Clipper2 1.5.4 include/src + LICENSE
@@ -40,6 +41,10 @@
 - `tools/stats.py` — dataset statistics over `data/raw/train` → `docs/data-report.md`
 - `tools/tests/test_checker.py` — pytest suite for the checker (statement examples, failure cases, large real-piece layouts, runtime)
 - `tools/bench.py` — run the solver over many files (parallel, timeout), validate with checker, CSV + summary (headline: total waste area WA, the contest metric) in `runs/<ts>_<label>/`, `--compare` against an earlier run (WA delta per file, n gained/lost)
+- `tools/gen_instances.py` — deterministic generator of statement-valid synthetic instances (held-out set, nothing from training data), 9 families tagged in file name / piece ids (circles, mixed, concave, high-vertex, many types, few large, strips, other sheets, no-fit → n = 0). Held-out set: `python tools/gen_instances.py --seed 2026 --count 60 --out data/synth/`; bench it with `python tools/bench.py --data data/synth --all ...`
+- `tools/tests/test_gen_instances.py` — generator validity (simple, CCW, ≤ 6 decimals, limits), determinism per seed, nest.exe + checker smoke on a circle+concave instance
+- `tools/esicup_convert.py` — converts the public ESICUP / sparrow strip-packing instances (`data/external/esicup/`) to contest inputs in `data/external/esicup_contest/` (scale to W = 1500, L = 6000, one set = full demand, `_L2`/`_L3` variants when < 1 set fits at 80 %, skips duplicates and no-fit instances); held-out benchmark only
+- `tools/tests/test_esicup_convert.py` — converter tests: checker loader parses the output, empty layout valid, `_L2` variant, duplicate / no-fit skips, determinism
 - `tools/viz.py` — layout → SVG (y flipped, colour per set, violations in red), `--html` demo page
 - `tools/tests/test_bench_viz.py` — tests for bench/viz (fake solver, timeout, compare incl. WA deltas and old-CSV compatibility)
 - `docs/UI.md` — test bench UI spec: runner, API, page design
@@ -52,6 +57,14 @@
 - `research/` — task 3 Python prototypes (BLF, NFP, GLS PoC), C++ collision micro-bench; raw numbers in `research/results.md`. Not part of the solver.
 - `research/imp_logs.py`, `imp_compare.py`, `imp_time.py` — improvement study (ALGO §14): solver-log timelines, run comparison by total WA, sets published after a time cut
 - `research/imp_pairs.py`, `imp_blocks.py` (+ `imp_pairs.csv/.out`, `imp_blocks_*.csv/.out`) — ALGO §14 candidate A: pair-block densities and Python BLF with pair blocks / perturbed orders
+- `research/fa_compare.py` — ALGO §14.13: compare bench runs on any data set (total WA, sets, excess with per-file L, `--min-base-n`, `--same-n0`)
+- `research/headroom_features.py` (→ `headroom_features.csv`) — ALGO §14.15: generic statement features and offset areas (round 0.5, Steiner, miter 0.501) per training file
+- `research/headroom_oracle.py` (+ `headroom_oracle.out`) — ALGO §14.15 item 1: oracle (best run per file) vs mean run over groups of existing bench runs, same-config noise, per-config means, seed noise from runs `*_headroom_seed1..3`
+- `research/headroom_variants.py` (+ `headroom_variants_abE0.out`) — ALGO §14.15 item 2: phase-1 variant win counts, fixed subsets, cross-validated selectors (cost-sensitive tree, logistic regression; numpy only), phase-1 time
+- `research/headroom_bound.py` (+ `headroom_bound.out`) — ALGO §14.15 items 3–4: WA decomposition against the area bound, fraction of set n + 1 outside the sheet by A_set quartile, colShape slack
+- `research/p2c_compare.py` — ALGO §14.17: phase-2 compression A/B: total WA, sets, continuous score WAc with paired standard error, mean excess of the first unsolved N
 - `.gitattributes` — LF everywhere, CRLF for `.ps1`
 - `data/raw/` — training dataset (gitignored)
+- `data/external/` — downloaded public benchmark data (gitignored): `esicup/` raw sparrow files, `esicup_contest/` converted by `tools/esicup_convert.py`
+- `data/synth/` — held-out synthetic set from `tools/gen_instances.py --seed 2026 --count 60` (regenerate, do not commit)
 - `out/`, `runs/` — solver outputs and bench runs (gitignored)
