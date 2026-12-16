@@ -48,6 +48,33 @@ struct Params {
                                // (variant (k + epoch*T) mod 16, new seed)
     int appendStart = 0;       // > 0: the last appendStart workers start N = n0+1 from the incumbent with one set
                                // appended (see appendBack) instead of a phase-1 strip
+    // GeoNest-style failure-aware release-and-repack (ALGO §14.13), study prototype, default off.
+    int faMode = 0;            // bit 1: repair after a failed separate(); bit 2: repair the clamped tail before
+                               // separate(); bit 4: replace disrupt() by a pocket kick of a failed target;
+                               // bit 8: repair inside separate() at each new lowest pair count <= faMaxPairs
+    int faMaxPairs = 6;        // repair only layouts with at most this many colliding pairs
+    int faPockets = 4;         // pockets tried per target (best score first)
+    int faMaxRelease = 4;      // explanatory poses with more blockers are skipped
+    int faTries = 4;           // release-and-repack attempts per target
+    int faRandom = 0;          // 1: random pocket order (FA-LNS-Random) instead of the fixed score
+    int faRelease = 1;         // 0: only the NFP insertion of each target (no pockets, nothing released)
+    double faDelta = 2.0;      // mm: closing radius that splits free space into pockets
+    double faMinPocket = 0.3;  // pockets smaller than this fraction of the target's area are ignored
+    double faWin = 300.0;      // mm: re-placement window margin around the target pose and its blockers
+    double faLocal = 0.0;      // mm: > 0 also releases items within this distance of the target pose (local mode)
+    double faBudget = 1.0;     // s: time cap of one repair call
+    // Phase-2 compression study (ALGO §14.17), default off.
+    int splitMode = 0;         // shrink steps from the best feasible layout with r <= splitBelow: 0 = as shrinkMode;
+                               // 1 = shrinkAt a random x (sparrow compression); 2 = shrinkAt the x of least created
+                               // overlap among splitK random candidates and the right-end clamp (sparse split)
+    double splitBelow = 1.0;   // splitMode applies to steps r <= splitBelow
+    int splitK = 16;           // splitMode 2: candidate split positions
+    int nMaxSmall = 0;         // > 0: nMax of separate() for steps r <= splitBelow (fail fast on small steps)
+    int adoptR = 0;            // share mode: 0 = a worker that adopts a shorter layout restarts at r0; 1 = keeps its r
+    double stepDiv = 1.0;      // > 1: worker k shrinks by r * stepDiv^-(k mod 4) (a portfolio of step sizes)
+    double rCapFail = 0.0;     // > 0: after the first failed separation of an N, steps are capped at rCapFail
+    double rJump = 0.0;        // > 0: once the best length is within this fraction of L, try L directly; the next
+                               // direct try waits until the gap to L has halved (ALGO §14.17)
 };
 
 // Set one Params field from "name=value" (tuning flag --param). False on an unknown name or value.
@@ -116,6 +143,12 @@ public:
     // shrinkMode 1: Lc -= delta; every item whose centroid lies right of xSplit moves left by delta
     // (then clamped into its IFP).
     void shrinkAt(double xSplit, double delta);
+    // ALGO §14.17 (splitMode 2): overlap that shrinkAt(xSplit, delta) creates between the items it shifts
+    // (centroid right of xSplit) and those it leaves (unweighted proxy sum over the new pairs; pairs that
+    // collide already are not counted). Exact when no item is clamped by the shift, i.e. for
+    // xSplit in [maxHalfWidth + delta, Lc - maxHalfWidth - delta]; stops early once the sum reaches ub.
+    double splitCost(double xSplit, double delta, double ub);
+    double maxHalfWidth() const { return maxHalf_; }   // max over items of the colShape's x-extent from p
 
     // IFP(t, theta, Lc) of a rotated shape; false when it is empty.
     bool ifp(const RotShape&, geom::AABB& out) const;
@@ -131,6 +164,8 @@ public:
     void move(int i, const RotShape& rs, geom::Vec2 p);
 
     bool colliding(int i) const { return !coll_[i].empty(); }
+    // Items j != i whose colShape collides with item i placed at (rs, p), ascending (ALGO §14.13 blockers).
+    void collidersAt(int i, const RotShape& rs, geom::Vec2 p, std::vector<int>& out);
     void collidingItems(std::vector<int>& out) const;
     long long pairCount() const { return pairs_; }
     double overlap() const;          // z = sum over colliding pairs of o_ij (recomputed)
@@ -170,6 +205,7 @@ private:
     collide::Shape cand_;
     std::vector<int> near_;
     double cell_ = 40.0;
+    double maxHalf_ = 0.0;   // max over types of colShape diam / 2 (bounds |x - p.x| at any angle)
 };
 
 }  // namespace opt

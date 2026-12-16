@@ -11,6 +11,8 @@
 // on disk. --iters N caps the GLS iterations per worker (with --threads 1 the run is
 // bit-reproducible); --free-rot 1 adds continuous rotation steps to the coordinate descent;
 // --stall S stops phase 2 when the best strip length has not improved by >= 0.05 % for S s.
+// Test knobs: --p1-threads T (phase-1 threads, default --threads) and --p1-cap S (phase-1 time cap,
+// default 12 s) let `--threads 1 --iters N` runs reproduce on inputs whose phase 1 would be cut.
 // The last stderr line is `n=.. ub=.. ub_gap=.. util=.. n0=.. variant=.. time=..` followed by the
 // phase-2 keys (n1, p2_*, t_first_gain, stallS / stallS_n = when a stall of S s would have
 // stopped the run and the n it would have kept).
@@ -54,7 +56,7 @@ namespace {
 
 void usage() {
     std::cerr << "usage: nest <input.json> <output.json> [--time S] [--seed K] [--threads T] [--phase1-only]\n"
-                 "                 [--iters N] [--free-rot 0|1] [--stall S] [--variants V]\n"
+                 "                 [--iters N] [--free-rot 0|1] [--stall S] [--variants V] [--p1-threads T] [--p1-cap S]\n"
                  "       nest --validate <input.json> <layout.json>\n";
     std::exit(1);
 }
@@ -223,6 +225,8 @@ int main(int argc, char** argv) {
     int freeRot = 0;
     double stall = 0.0;
     int variants = place::kNumVariants;
+    int p1Threads = 0;        // test knob (ALGO §14.16): phase-1 portfolio threads (0: --threads)
+    double p1CapArg = -1.0;   // test knob (ALGO §14.16): phase-1 time cap in s (< 0: min(12, time - reserve))
     bool validateMode = false, phase1Only = false;
     opt::Params p2params;
     for (int i = 1; i < argc; ++i) {
@@ -239,6 +243,8 @@ int main(int argc, char** argv) {
             else if (a == "--free-rot") freeRot = std::stoi(next());
             else if (a == "--stall") stall = std::stod(next());
             else if (a == "--variants") variants = std::stoi(next());   // study (ALGO §14): phase-1 portfolio size
+            else if (a == "--p1-threads") p1Threads = std::stoi(next());
+            else if (a == "--p1-cap") p1CapArg = std::stod(next());
             else if (a == "--param") {   // tuning: opt::Params field, e.g. --param nMaxExplore=50
                 const std::string kv = next();
                 if (!opt::setParam(p2params, kv)) fail("bad --param " + kv);
@@ -261,7 +267,11 @@ int main(int argc, char** argv) {
 
     // Budget (ALGO §3): reserve for validation + output, phase 1 at most 12 s.
     const double reserve = std::min(2.5, std::max(0.3, 0.15 * timeLimit));
-    const double phase1Cap = std::max(0.05, std::min(12.0, timeLimit - reserve));
+    // --p1-cap / --p1-threads (test knobs, ALGO §14.16): with --threads 1 --iters N and a cap phase 1
+    // always finishes within, the whole run is reproducible even on inputs whose phase 1 is cut at 12 s.
+    const double phase1Cap = p1CapArg >= 0.0 ? std::max(0.05, std::min(p1CapArg, timeLimit - reserve))
+                                             : std::max(0.05, std::min(12.0, timeLimit - reserve));
+    p1Threads = p1Threads > 0 ? std::min(p1Threads, 16) : threads;
     const auto secs = [](double s) { return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(s)); };
     const Clock::time_point hardEnd = t0 + secs(std::max(0.05, timeLimit - std::min(0.25, 0.1 * timeLimit)));
 
@@ -311,13 +321,16 @@ int main(int argc, char** argv) {
         }
         std::fprintf(stderr, "nest: types=%zu pieces_per_set=%lld set_area=%.3f ub=%lld ub_gap=%lld threads=%d seed=%lld\n",
                      pr.types.size(), pr.perSet, pr.setArea, pr.ub, pr.ubGap, threads, seed);
+        for (const io::PieceType& t : pr.types)   // ALGO §14.14: ub_gap = 0, nothing to search
+            if (t.noFit) std::fprintf(stderr, "nest: piece %s fits the sheet in no orientation: n = 0\n", t.id.c_str());
 
         const place::Kinds kinds(pr);
         place::NfpCache cache(kinds);
         const place::Deadline p1 = place::Deadline::at(t0 + secs(phase1Cap));
         const auto tp = Clock::now();
-        place::PortfolioResult res = place::runPortfolio(pr, cache, threads, static_cast<uint64_t>(seed), p1,
-                                                            std::max(1, variants));
+        place::PortfolioResult res = place::runPortfolio(
+            pr, cache, p1Threads, static_cast<uint64_t>(seed), p1, std::max(1, variants),
+            [&](const place::Layout& f, int n) { publish(out, pr, f.items, n, place::kFloorVariant); });   // ALGO §14.14
         const double p1s = std::chrono::duration<double>(Clock::now() - tp).count();
 
         int ran = 0, cut = 0;
@@ -341,6 +354,12 @@ int main(int argc, char** argv) {
                      res.stats.regions ? double(res.stats.regionVertices) / res.stats.regions : 0.0,
                      res.stats.regions ? double(res.stats.clipVertices) / res.stats.regions : 0.0);
         std::fprintf(stderr, "nest: scratch regions %lld (%.3f s)\n", res.stats.scratchRegions, res.stats.scratchSeconds);
+        std::fprintf(stderr, "nest: floors (1 set): coarse length %.1f%s at %.3f s, exact length %.1f%s at %.3f s; "
+                     "coarse search n=%d (%d runs) at %.3f s\n",
+                     res.coarse.items.empty() ? -1.0 : res.coarse.length, res.coarseFeasible ? " feasible" : "",
+                     res.coarseSeconds, res.floor.items.empty() ? -1.0 : res.floor.length,
+                     res.floorFeasible ? " feasible" : "", res.floorSeconds, res.coarseSearch.n, res.coarseSearch.runs,
+                     res.coarseSearchSeconds);
         if (res.n > 0) publish(out, pr, res.best.items, res.n, res.bestVariant);
 
         // Phase 2 (ALGO §5): from the validated phase-1 layout (the floor), never below it.

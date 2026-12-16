@@ -6,6 +6,7 @@
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <optional>
 #include <thread>
 
 #include "geom/polygon.hpp"
@@ -78,13 +79,60 @@ BlfConfig variantConfig(int k, uint64_t seed) {
 }
 
 PortfolioResult runPortfolio(const io::Problem& pr, NfpCache& cache, int threads, uint64_t seed, Deadline dl,
-                             int numVariants) {
+                             int numVariants, const std::function<void(const Layout&, int)>& onLayout) {
     PortfolioResult out;
     out.variants.resize(static_cast<size_t>(std::max(0, numVariants)));
+    const auto tStart = std::chrono::steady_clock::now();
+    BlfStats floorStats;
+    const int floorVariant = numVariants > kFloorVariant ? kFloorVariant : 0;   // a variant that exists
+    // Work items 0 and 1 are the coarse floor and the floor (ALGO §14.14), items 2.. are variants 0..
+    constexpr int kFloorItems = 2;
     std::atomic<int> next{0};
+    auto runFloor = [&](bool coarse) {
+        if (pr.ubGap < 1 || dl.expired()) return;
+        Layout& lay = coarse ? out.coarse : out.floor;
+        bool& feasible = coarse ? out.coarseFeasible : out.floorFeasible;
+        try {
+            const BlfConfig cfg = variantConfig(floorVariant, seed);
+            if (coarse) {
+                const io::Problem pc = io::coarseCopy(pr, io::kCoarseMaxVerts);
+                const Kinds kc(pc);
+                NfpCache cc(kc);
+                BlfStats cs;   // not added to out.stats (another problem's NFPs)
+                std::optional<Layout> f = blf(pc, cc, 1, cfg, nullptr, 0.0, dl, &cs);
+                if (f) {
+                    lay = std::move(*f);
+                    feasible = lay.length <= pr.L;
+                    if (feasible && onLayout) onLayout(lay, 1);
+                }
+                out.coarseSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - tStart).count();
+                bool heavy = false;   // some colShape is over the NFP vertex cap: exact NFPs are slow
+                for (const io::PieceType& t : pr.types)
+                    heavy = heavy || (!t.isCircle && static_cast<int>(t.col.ring.size()) > io::kNfpMaxVerts);
+                if (feasible && heavy) {
+                    out.coarseSearch = searchN(pc, cc, cfg, dl, &cs);
+                    out.coarseSearchSeconds =
+                        std::chrono::duration<double>(std::chrono::steady_clock::now() - tStart).count();
+                    if (out.coarseSearch.n > 1 && onLayout) onLayout(out.coarseSearch.feasible, out.coarseSearch.n);
+                }
+            } else {
+                std::optional<Layout> f = blf(pr, cache, 1, cfg, nullptr, 0.0, dl, &floorStats);
+                if (f) {
+                    lay = std::move(*f);
+                    feasible = lay.length <= pr.L;
+                    if (feasible && onLayout) onLayout(lay, 1);
+                }
+                out.floorSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - tStart).count();
+            }
+        } catch (const std::exception&) {
+            feasible = false;   // the variants still run; nothing to keep
+        }
+    };
     auto worker = [&]() {
         while (true) {
-            const int v = next.fetch_add(1);
+            const int item = next.fetch_add(1);
+            if (item < kFloorItems) { runFloor(item == 0); continue; }
+            const int v = item - kFloorItems;
             if (v >= numVariants) return;
             VariantOutcome& o = out.variants[v];
             o.variant = v;
@@ -112,6 +160,7 @@ PortfolioResult runPortfolio(const io::Problem& pr, NfpCache& cache, int threads
         for (int i = 0; i < T; ++i) pool.emplace_back(worker);
         for (auto& th : pool) th.join();
     }
+    out.stats.add(floorStats);
     for (const VariantOutcome& o : out.variants) {
         out.stats.add(o.stats);
         if (o.res.n <= 0) continue;
@@ -122,6 +171,17 @@ PortfolioResult runPortfolio(const io::Problem& pr, NfpCache& cache, int threads
             out.bestVariant = o.variant;
             out.best = o.res.feasible;
         }
+    }
+    if (out.n == 0 && (out.floorFeasible || out.coarseFeasible) && numVariants > 0) {
+        // no variant finished a feasible N: keep a floor
+        out.n = 1;
+        out.bestVariant = floorVariant;
+        out.best = out.floorFeasible ? out.floor : out.coarse;
+    }
+    if (out.coarseSearch.n > out.n && numVariants > 0) {   // the coarse N-search got further
+        out.n = out.coarseSearch.n;
+        out.bestVariant = floorVariant;
+        out.best = out.coarseSearch.feasible;
     }
     return out;
 }

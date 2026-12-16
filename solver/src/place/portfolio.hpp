@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -17,6 +18,9 @@ constexpr int kNumVariants = 16;
 constexpr int kMaxRuns = 5;          // BLF runs per variant once a feasible N is known
 constexpr int kMaxRunsNoFeasible = 12;
 constexpr double kStartFrac = 0.79;  // N-search start: round(0.79 * ub_gap)
+// ALGO §14.14: the floor (one set) uses variant 2's config (in2, area, right): in2's two angles per
+// type are a subset of in4's, so it needs ~1/4 of in4's NFPs and every NFP it builds is reused.
+constexpr int kFloorVariant = 2;
 
 struct VariantResult {
     int n = 0;                          // largest N whose BLF length <= L (0: none found)
@@ -50,13 +54,32 @@ struct PortfolioResult {
     int bestVariant = -1;
     Layout best;                          // layout of n (set ids assigned), empty when n = 0
     std::vector<VariantOutcome> variants; // indexed by variant
-    BlfStats stats;                       // summed over variants
+    BlfStats stats;                       // summed over variants (and the floor)
+    // ALGO §14.14 floors (one set each, variant kFloorVariant's config):
+    Layout floor;                         // BLF with the problem's shapes
+    bool floorFeasible = false;           // built, length <= L
+    double floorSeconds = -1.0;           // when it finished, seconds since runPortfolio started (-1: not run)
+    Layout coarse;                        // BLF with io::coarseCopy shapes (convex, <= 12 vertices)
+    bool coarseFeasible = false;
+    double coarseSeconds = -1.0;
+    VariantResult coarseSearch;           // then searchN on the coarse copy (same config)
+    double coarseSearchSeconds = -1.0;
 };
 
 // Runs variants 0..numVariants-1 on `threads` threads (work queue in index order). Best = max n,
 // then shorter usedLength, then lower variant index (deterministic for a given seed whenever
 // every variant finishes before the deadline).
+// ALGO §14.14: the first two work items are the floors, one BLF run of a single set each with
+// variant kFloorVariant's config (variant 0's when numVariants <= kFloorVariant; skipped when
+// ub_gap < 1): the coarse floor on io::coarseCopy (own kinds and NFP cache; cheap even when the
+// problem's NFPs are not), followed by an N-search on the coarse copy when some colShape has more
+// than io::kNfpMaxVerts vertices (never on the training data), then the floor on the
+// problem's shapes. Every feasible floor / coarse layout goes to onLayout(layout, n) (if set) at
+// once, from the worker thread. The result is the best variant; when no variant reaches the coarse
+// search's n, the coarse layout (bestVariant = the floor variant); when no variant finds a feasible
+// N at all, the floor (exact first, then coarse; n = 1).
 PortfolioResult runPortfolio(const io::Problem&, NfpCache&, int threads, uint64_t seed, Deadline,
-                             int numVariants = kNumVariants);
+                             int numVariants = kNumVariants,
+                             const std::function<void(const Layout&, int)>& onLayout = {});
 
 }  // namespace place

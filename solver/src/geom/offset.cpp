@@ -132,7 +132,7 @@ Ring inflateMiter(const Ring& ring, double delta, double miterLimit) {
     return res;
 }
 
-Ring simplifyOutward(const Ring& ring, double maxAreaFrac) {
+Ring simplifyOutward(const Ring& ring, double maxAreaFrac, int maxVerts) {
     Ring orig = ring;
     dedupe(orig);
     makeCCW(orig);
@@ -165,8 +165,9 @@ Ring simplifyOutward(const Ring& ring, double maxAreaFrac) {
             return x.area < y.area || (x.area == y.area && x.i < y.i);
         });
         bool accepted = false;
+        const bool overCap = maxVerts > 0 && n > maxVerts;   // vertex cap: ignore the area budget
         for (const Cand& cd : cands) {
-            if (used + cd.area > budget) break;
+            if (!overCap && used + cd.area > budget) break;
             const int i = cd.i;
             const Vec2 a = pts[(i + n - 1) % n], b = pts[i], c = pts[(i + 1) % n];
             next.clear();

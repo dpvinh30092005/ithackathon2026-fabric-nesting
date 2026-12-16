@@ -86,7 +86,7 @@ void Searcher::refine(int i, Cand& c) {
             if (v < c.v) {
                 c = {v, rs, q};
                 if (trial >= 0) mine = trial;
-                step[axis] = std::fmin(axis < 2 ? cap : 1.0 * kDeg, 1.5 * step[axis]);
+                step[axis] = geom::fastMin(axis < 2 ? cap : 1.0 * kDeg, 1.5 * step[axis]);
                 improved = true;
                 break;
             }
@@ -151,6 +151,7 @@ SepResult Searcher::separate(int nMax, Control& ctl, SepStats* st) {
     double zbest = s_.overlap();
     int strikes = 0;
     long long total = 0;
+    long long repairMin = std::numeric_limits<long long>::max();   // ctl.repair: fewest pairs tried so far
     while (strikes < P_.kMax) {
         int noImp = 0;
         bool improved = false;
@@ -176,6 +177,14 @@ SepResult Searcher::separate(int nMax, Control& ctl, SepStats* st) {
             if (s_.pairCount() == 0) {
                 if (st) ++st->feasible;
                 return SepResult::Feasible;
+            }
+            if (ctl.repair && s_.pairCount() <= ctl.repairPairs && s_.pairCount() < repairMin) {
+                repairMin = s_.pairCount();
+                ctl.repair();
+                if (s_.pairCount() == 0) {
+                    if (st) ++st->feasible;
+                    return SepResult::Feasible;
+                }
             }
             const double z = s_.overlap();
             if (z < zbest) {

@@ -11,6 +11,8 @@
 #include <numeric>
 #include <thread>
 
+#include "clipper2/clipper.h"
+#include "collide/grid.hpp"
 #include "place/blf.hpp"
 
 namespace opt {
@@ -52,7 +54,531 @@ bool disrupt(State& s, Rng& rng) {
     return true;
 }
 
+// splitMode 2 (ALGO §14.17): shrink the feasible layout `bestFeas` (the state's current poses, length lbest) by
+// delta where it creates the least overlap: K random split positions x (State::splitCost of shrinkAt(x, delta))
+// against the right-end clamp setLc(lbest - delta) (simulated). Leaves the state shrunk at the winner.
+void shrinkSparse(State& s, double lbest, double delta, Rng& rng, int K, const std::vector<Pose>& bestFeas) {
+    const double h = s.maxHalfWidth();
+    const double x0 = h + delta, x1 = lbest - h - delta;
+    double bestX = 0.0, bestC = std::numeric_limits<double>::infinity();
+    if (x0 < x1) {
+        s.setLc(lbest);
+        for (int k = 0; k < K; ++k) {
+            const double x = rng.uni(x0, x1);
+            const double c = s.splitCost(x, delta, bestC);
+            if (c < bestC) {
+                bestC = c;
+                bestX = x;
+                if (!(c > 0.0)) break;
+            }
+        }
+    }
+    s.setLc(lbest - delta);
+    if (!(bestC < s.overlap())) return;   // the clamp at the right end is no worse
+    s.restore(bestFeas);
+    s.setLc(lbest);
+    s.shrinkAt(bestX, delta);
+}
+
 }  // namespace
+
+double minFitLength(const State& s) {
+    const io::Problem& pr = s.problem();
+    std::vector<char> seen(pr.types.size(), 0);
+    double lmin = 0.0;
+    for (int i = 0; i < s.size(); ++i) {
+        const int t = s.item(i).rs.type;
+        if (seen[t]) continue;
+        seen[t] = 1;
+        double best = std::numeric_limits<double>::infinity();
+        for (const RotShape& rs : s.angles(t)) {
+            const geom::AABB& b = rs.obox;
+            // State::ifp is non-empty iff Lc >= (x1 - x0) + 2 margins and W >= (y1 - y0) + 2 margins
+            if (pr.W - (b.y1 - b.y0) - 2e-7 < 0.0) continue;
+            best = std::min(best, (b.x1 - b.x0) + 2e-7);
+        }
+        lmin = std::max(lmin, best);
+    }
+    return lmin;
+}
+
+bool fitContainer(State& s) {
+    geom::AABB b;
+    for (int i = 0; i < s.size(); ++i) {
+        if (s.ifp(s.item(i).rs, b)) continue;
+        const int t = s.item(i).rs.type;
+        const geom::Vec2 p = s.item(i).p;
+        const RotShape* best = nullptr;
+        geom::Vec2 bp;
+        double bv = std::numeric_limits<double>::infinity();
+        s.beginMove(i);
+        for (const RotShape& rs : s.angles(t)) {
+            if (!s.ifp(rs, b)) continue;
+            const geom::Vec2 q = s.clampIfp(rs, p);
+            const double v = s.eval(i, rs, q, bv);
+            if (!best || v < bv) {
+                best = &rs;
+                bp = q;
+                bv = v;
+            }
+        }
+        s.endMove(i);
+        if (!best) return false;
+        s.move(i, *best, bp);
+    }
+    return true;
+}
+
+// ---- GeoNest-style failure-aware release-and-repack (ALGO §14.13; study prototype, Params::faMode) ----
+
+namespace {
+
+using Clipper2Lib::Path64;
+using Clipper2Lib::Paths64;
+using Clipper2Lib::Point64;
+constexpr double kK = place::kScale;
+
+collide::Shape shifted(const collide::Shape& s, geom::Vec2 d) {
+    collide::Shape o;
+    o.ring.resize(s.ring.size());
+    for (size_t i = 0; i < s.ring.size(); ++i) o.ring[i] = {s.ring[i].x + d.x, s.ring[i].y + d.y};
+    o.box = {s.box.x0 + d.x, s.box.y0 + d.y, s.box.x1 + d.x, s.box.y1 + d.y};
+    o.poles.resize(s.poles.size());
+    for (size_t i = 0; i < s.poles.size(); ++i) o.poles[i] = {{s.poles[i].c.x + d.x, s.poles[i].c.y + d.y}, s.poles[i].r};
+    o.diam = s.diam;
+    o.lam = s.lam;
+    return o;
+}
+
+// NFP bottom-left insertion of single pieces among fixed obstacles, inside [xlo, xhi] ∩ [0, Lc] x [0, W]
+// (same rule as place::blf: per policy angle the leftmost free reference point in strips of 200 mm, the angle
+// with the smallest right edge wins, every candidate verified by the direct colShape test).
+class Inserter {
+public:
+    Inserter(const State& s, place::NfpCache& cache, double xlo, double xhi, const place::Deadline& dl)
+        : s_(s), pr_(s.problem()), cache_(cache), kinds_(cache.kinds()), dl_(dl),
+          xlo_(std::fmax(0.0, xlo)), xhi_(std::fmin(s.Lc(), xhi)),
+          grid_(cellOf(s.problem()), geom::AABB{0, 0, 3.0 * s.problem().L, s.problem().W}) {}
+
+    static double cellOf(const io::Problem& pr) {
+        std::vector<double> d;
+        for (const auto& t : pr.types) d.push_back(t.col.diam);
+        std::sort(d.begin(), d.end());
+        return std::fmax(40.0, 0.5 * (d.empty() ? 80.0 : d[d.size() / 2]));
+    }
+
+    // False when (type, theta) is not a kind (free rotation): the repair is then skipped.
+    bool addFixed(int type, double theta, geom::Vec2 p) {
+        const int k = kinds_.find(type, theta);
+        if (k < 0) return false;
+        commit(k, std::llround(p.x * kK), std::llround(p.y * kK), p);
+        return true;
+    }
+
+    bool place(int type, validate::Placement& out) {
+        struct Best { bool ok = false; int kind = -1; int64_t px = 0, py = 0; double val = 0, ylow = 0; } best;
+        const int64_t sw = static_cast<int64_t>(200.0 * kK);
+        for (int k : kinds_.policyKinds(type, s_.policy())) {
+            const place::KindInfo& ki = kinds_[k];
+            const int64_t ix0 = static_cast<int64_t>(std::ceil((xlo_ - ki.origBox.x0) * kK)) + 1;
+            const int64_t ix1 = static_cast<int64_t>(std::floor((xhi_ - ki.origBox.x1) * kK)) - 1;
+            const int64_t iy0 = static_cast<int64_t>(std::ceil(-ki.origBox.y0 * kK)) + 1;
+            const int64_t iy1 = static_cast<int64_t>(std::floor((pr_.W - ki.origBox.y1) * kK)) - 1;
+            if (ix0 > ix1 || iy0 > iy1) continue;
+            for (int64_t sx0 = ix0; sx0 <= ix1;) {
+                if (dl_.expired()) return false;
+                const int64_t sx1 = std::min(ix1, sx0 + sw);
+                if (best.ok && sx0 / kK + ki.origBox.x1 > best.val + 1e-6) break;
+                region(k, ki, sx0, sx1, iy0, iy1);
+                cand_.clear();
+                for (const Path64& p : reg_)
+                    for (const Point64& q : p)
+                        if (q.x >= sx0 && q.x <= sx1 && q.y >= iy0 && q.y <= iy1) cand_.push_back({q.x, q.y});
+                std::sort(cand_.begin(), cand_.end());
+                cand_.erase(std::unique(cand_.begin(), cand_.end()), cand_.end());
+                bool found = false;
+                for (const auto& c : cand_) {
+                    if (!verify(ki, c.first, c.second)) continue;
+                    const double val = c.first / kK + ki.origBox.x1, ylow = c.second / kK + ki.origBox.y0;
+                    if (!best.ok || val < best.val - 1e-6 || (std::fabs(val - best.val) <= 1e-6 && ylow < best.ylow - 1e-6))
+                        best = {true, k, c.first, c.second, val, ylow};
+                    found = true;
+                    break;
+                }
+                if (found) break;
+                if (sx1 >= ix1) break;
+                sx0 = sx1;
+            }
+        }
+        if (!best.ok) return false;
+        const geom::Vec2 p{best.px / kK, best.py / kK};
+        commit(best.kind, best.px, best.py, p);
+        out = {type, kinds_[best.kind].theta, p, 0};
+        return true;
+    }
+
+private:
+    struct Obs { int kind; int64_t px, py; collide::Shape col; };
+
+    void commit(int k, int64_t px, int64_t py, geom::Vec2 p) {
+        const place::KindInfo& ki = kinds_[k];
+        const geom::AABB nb{(ki.nfpBox.x0 + px) / kK - 1e-3, (ki.nfpBox.y0 + py) / kK - 1e-3,
+                            (ki.nfpBox.x1 + px) / kK + 1e-3, (ki.nfpBox.y1 + py) / kK + 1e-3};
+        obs_.push_back({k, px, py, shifted(ki.col, p)});
+        grid_.insert(static_cast<int>(obs_.size()) - 1, nb);
+    }
+
+    void region(int k, const place::KindInfo& ki, int64_t sx0, int64_t sx1, int64_t iy0, int64_t iy1) {
+        clips_.clear();
+        const place::IBox& b = ki.nfpBox;
+        const geom::AABB q{(sx0 + b.x0) / kK - 2e-3, (iy0 + b.y0) / kK - 2e-3, (sx1 + b.x1) / kK + 2e-3,
+                           (iy1 + b.y1) / kK + 2e-3};
+        grid_.query(q, near_);
+        std::sort(near_.begin(), near_.end());
+        for (int id : near_) {
+            const Obs& o = obs_[id];
+            const place::Nfp& f = cache_.nfp(o.kind, k);
+            if (f.box.x0 + o.px > sx1 || f.box.x1 + o.px < sx0 || f.box.y0 + o.py > iy1 || f.box.y1 + o.py < iy0) continue;
+            for (const Path64& loop : f.loops) {
+                Path64 t(loop.size());
+                for (size_t i = 0; i < loop.size(); ++i) t[i] = Point64(loop[i].x + o.px, loop[i].y + o.py);
+                clips_.push_back(std::move(t));
+            }
+        }
+        reg_ = {Path64{Point64(sx0, iy0), Point64(sx1, iy0), Point64(sx1, iy1), Point64(sx0, iy1)}};
+        if (clips_.empty()) return;
+        clips_ = Clipper2Lib::RectClip(Clipper2Lib::Rect64(sx0 - 16, iy0 - 16, sx1 + 16, iy1 + 16), clips_);
+        reg_ = Clipper2Lib::Difference(reg_, clips_, Clipper2Lib::FillRule::NonZero);
+    }
+
+    bool verify(const place::KindInfo& ki, int64_t px, int64_t py) {
+        const collide::Shape sh = shifted(ki.col, {px / kK, py / kK});
+        grid_.query(sh.box, near_);
+        for (int id : near_)
+            if (collide::collide(obs_[id].col, sh)) return false;
+        return true;
+    }
+
+    const State& s_;
+    const io::Problem& pr_;
+    place::NfpCache& cache_;
+    const place::Kinds& kinds_;
+    place::Deadline dl_;
+    double xlo_, xhi_;
+    collide::Grid grid_;
+    std::vector<Obs> obs_;
+    std::vector<int> near_;
+    Paths64 clips_, reg_;
+    std::vector<std::pair<int64_t, int64_t>> cand_;
+};
+
+struct Pocket {
+    double area = 0.0;   // mm^2, closed free component grown back by faDelta (approx.)
+    geom::AABB box{};    // grown back by faDelta
+    double score = 0.0;
+};
+
+// Free space of [0, Lc] x [0, W] minus every colShape, closed by `delta` (channels narrower than 2 delta
+// are cut), split into connected components.
+void findPockets(const State& s, double delta, std::vector<Pocket>& out) {
+    out.clear();
+    Paths64 obs;
+    obs.reserve(s.size());
+    for (int i = 0; i < s.size(); ++i) {
+        const geom::Ring& r = s.item(i).world.ring;
+        Path64 p;
+        p.reserve(r.size());
+        for (const geom::Vec2& v : r) p.push_back(Point64(std::llround(v.x * kK), std::llround(v.y * kK)));
+        obs.push_back(std::move(p));
+    }
+    Paths64 u = Clipper2Lib::Union(obs, Clipper2Lib::FillRule::NonZero);
+    if (delta > 0)
+        u = Clipper2Lib::InflatePaths(u, delta * kK, Clipper2Lib::JoinType::Miter, Clipper2Lib::EndType::Polygon, 2.0);
+    const int64_t X = std::llround(s.Lc() * kK), Y = std::llround(s.problem().W * kK);
+    const int64_t Z = 0;
+    const Paths64 rect{Path64{Point64(Z, Z), Point64(X, Z), Point64(X, Y), Point64(Z, Y)}};
+    const Paths64 fr = Clipper2Lib::Difference(rect, u, Clipper2Lib::FillRule::NonZero);
+    for (const Path64& p : fr) {
+        const double a = Clipper2Lib::Area(p) / (kK * kK);
+        if (!(a > 0.0)) continue;   // hole of a component (an island): ignored
+        geom::AABB b{1e300, 1e300, -1e300, -1e300};
+        double per = 0.0;
+        for (size_t i = 0; i < p.size(); ++i) {
+            const Point64& q = p[i];
+            const Point64& n = p[(i + 1) % p.size()];
+            b.x0 = std::fmin(b.x0, q.x / kK);
+            b.y0 = std::fmin(b.y0, q.y / kK);
+            b.x1 = std::fmax(b.x1, q.x / kK);
+            b.y1 = std::fmax(b.y1, q.y / kK);
+            per += std::hypot(static_cast<double>(n.x - q.x), static_cast<double>(n.y - q.y)) / kK;
+        }
+        out.push_back({a + delta * per, geom::grown(b, delta), 0.0});
+    }
+}
+
+// Fixed pocket score (GeoNest rho(f, p)): area ratio x best axis-aligned box fit (original or 90-swapped).
+double pocketScore(const Pocket& P, double areaF, double wf, double hf) {
+    const double ar = std::fmin(1.0, P.area / areaF);
+    const double wp = P.box.x1 - P.box.x0, hp = P.box.y1 - P.box.y0;
+    const double f1 = std::fmin(1.0, wp / wf) * std::fmin(1.0, hp / hf);
+    const double f2 = std::fmin(1.0, wp / hf) * std::fmin(1.0, hp / wf);
+    return ar * std::fmax(f1, f2);
+}
+
+struct FaPose {
+    double v = 0.0;               // unweighted overlap proxy at the pose
+    const RotShape* rs = nullptr;
+    geom::Vec2 p;
+    double rel = 0.0;             // released area
+    std::vector<int> R;           // release set, area descending
+};
+
+// Least-overlap pose of item f with its rotated box anchored in pocket P (centre and four corners per
+// policy angle), refined by coordinate descent on the unweighted proxy.
+bool explanatoryPose(State& s, int f, const Pocket& P, Rng& rng, FaPose& out) {
+    const int t = s.item(f).rs.type;
+    const double diam = s.item(f).rs.local.diam;
+    double bestV = std::numeric_limits<double>::infinity();
+    const RotShape* bestRs = nullptr;
+    geom::Vec2 bestP;
+    geom::AABB ifp;
+    for (const RotShape& rs : s.angles(t)) {
+        if (!s.ifp(rs, ifp)) continue;
+        const geom::AABB& ob = rs.obox;
+        const geom::Vec2 anchors[5] = {
+            {0.5 * (P.box.x0 + P.box.x1) - 0.5 * (ob.x0 + ob.x1), 0.5 * (P.box.y0 + P.box.y1) - 0.5 * (ob.y0 + ob.y1)},
+            {P.box.x0 - ob.x0, P.box.y0 - ob.y0},
+            {P.box.x1 - ob.x1, P.box.y0 - ob.y0},
+            {P.box.x0 - ob.x0, P.box.y1 - ob.y1},
+            {P.box.x1 - ob.x1, P.box.y1 - ob.y1}};
+        for (const geom::Vec2& a : anchors) {
+            const geom::Vec2 q = s.clampIfp(rs, a);
+            const double v = s.eval(f, rs, q, bestV);
+            if (v < bestV) { bestV = v; bestRs = &rs; bestP = q; }
+        }
+    }
+    if (!bestRs) return false;
+    double step = 0.1 * diam;
+    int evals = 0;
+    while (bestV > 0.0 && step > 0.05 && evals < 40) {
+        bool imp = false;
+        const int d0 = rng.below(4);
+        for (int dd = 0; dd < 4; ++dd) {
+            const int d = (d0 + dd) % 4;
+            geom::Vec2 q = bestP;
+            if (d == 0) q.x += step; else if (d == 1) q.x -= step; else if (d == 2) q.y += step; else q.y -= step;
+            q = s.clampIfp(*bestRs, q);
+            if (q == bestP) continue;
+            const double v = s.eval(f, *bestRs, q, bestV);
+            ++evals;
+            if (v < bestV) { bestV = v; bestP = q; imp = true; break; }
+        }
+        if (!imp) step *= 0.5;
+    }
+    out.v = bestV;
+    out.rs = bestRs;
+    out.p = bestP;
+    return true;
+}
+
+// Move ids[k] to pls[k]; reverts and returns false unless every moved item is collision-free.
+bool commitMoves(State& s, const std::vector<int>& ids, const std::vector<validate::Placement>& pls) {
+    std::vector<Pose> old(ids.size());
+    for (size_t k = 0; k < ids.size(); ++k) old[k] = {s.item(ids[k]).rs.theta, s.item(ids[k]).p};
+    RotShape tmp;
+    for (size_t k = 0; k < ids.size(); ++k) s.move(ids[k], s.rot(pls[k].type, pls[k].theta, tmp), pls[k].p);
+    bool ok = true;
+    for (int id : ids) ok = ok && !s.colliding(id);
+    if (ok) return true;
+    for (size_t k = 0; k < ids.size(); ++k) s.move(ids[k], s.rot(pls[k].type, old[k].theta, tmp), old[k].p);
+    return false;
+}
+
+}  // namespace
+
+int faRepair(State& s, place::NfpCache& cache, const Params& P, Rng& rng, const Control& ctl, FaStats* st) {
+    FaStats local;
+    FaStats& S = st ? *st : local;
+    const auto t0 = Clock::now();
+    ++S.calls;
+    const io::Problem& pr = s.problem();
+    std::vector<int> targets;
+    s.collidingItems(targets);
+    std::stable_sort(targets.begin(), targets.end(), [&](int a, int b) {
+        return pr.types[s.item(a).rs.type].area < pr.types[s.item(b).rs.type].area;
+    });
+    std::vector<Pocket> pockets;
+    bool pocketsValid = false;
+    int repaired = 0;
+    std::vector<validate::Placement> fixed;
+    std::vector<char> skip(s.size(), 0);
+    auto budgetLeft = [&]() {
+        return std::chrono::duration<double>(Clock::now() - t0).count() < P.faBudget && !ctl.stop();
+    };
+    for (int f : targets) {
+        if (!budgetLeft()) break;
+        if (!s.colliding(f)) continue;   // resolved by an earlier repair
+        ++S.targets;
+        const int t = s.item(f).rs.type;
+        // (0) insertion of the target into a hole, nothing released
+        {
+            const auto td = Clock::now();
+            struct Acc { double& a; Clock::time_point t; ~Acc() { a += since(t); } } acc{S.tDirect, td};
+            Inserter ins(s, cache, 0.0, s.Lc(), ctl.dl);
+            bool ok = true;
+            for (int j = 0; j < s.size() && ok; ++j)
+                if (j != f) ok = ins.addFixed(s.item(j).rs.type, s.item(j).rs.theta, s.item(j).p);
+            if (!ok) break;   // off-table angles (free rotation): no NFPs
+            validate::Placement pl;
+            if (ins.place(t, pl) && commitMoves(s, {f}, {pl})) {
+                ++S.direct;
+                ++repaired;
+                pocketsValid = false;
+                continue;
+            }
+        }
+        if (!P.faRelease) continue;
+        if (!budgetLeft()) break;
+        // (1) pockets and explanatory poses
+        if (!pocketsValid) {
+            const auto tp = Clock::now();
+            findPockets(s, P.faDelta, pockets);
+            S.tPockets += since(tp);
+            pocketsValid = true;
+        }
+        const double areaF = pr.types[t].area;
+        const geom::AABB& fb = s.item(f).rs.obox;
+        std::vector<int> elig;
+        for (int k = 0; k < static_cast<int>(pockets.size()); ++k) {
+            if (pockets[k].area < P.faMinPocket * areaF) continue;
+            pockets[k].score = pocketScore(pockets[k], areaF, fb.x1 - fb.x0, fb.y1 - fb.y0);
+            elig.push_back(k);
+        }
+        S.pockets += static_cast<long long>(elig.size());
+        if (P.faRandom) {
+            for (int k = static_cast<int>(elig.size()) - 1; k > 0; --k) std::swap(elig[k], elig[rng.below(k + 1)]);
+        } else {
+            std::stable_sort(elig.begin(), elig.end(), [&](int a, int b) { return pockets[a].score > pockets[b].score; });
+        }
+        if (static_cast<int>(elig.size()) > P.faPockets) elig.resize(P.faPockets);
+        static const bool fadbg = std::getenv("NEST_FADEBUG") != nullptr;
+        if (fadbg) {
+            std::fprintf(stderr, "fadbg target %d type %d area %.0f box %.0fx%.0f at (%.0f,%.0f); pockets %zu\n", f, t, areaF,
+                         fb.x1 - fb.x0, fb.y1 - fb.y0, s.item(f).p.x, s.item(f).p.y, pockets.size());
+            for (int k : elig)
+                std::fprintf(stderr, "fadbg   pocket area %.0f box [%.0f,%.0f]x[%.0f,%.0f] score %.3f\n", pockets[k].area,
+                             pockets[k].box.x0, pockets[k].box.x1, pockets[k].box.y0, pockets[k].box.y1, pockets[k].score);
+        }
+        std::vector<FaPose> cands;
+        bool done = false;
+        for (int k : elig) {
+            FaPose c;
+            if (!explanatoryPose(s, f, pockets[k], rng, c)) continue;
+            s.collidersAt(f, *c.rs, c.p, c.R);
+            if (c.R.empty()) {   // the pocket takes the target as it is
+                if (commitMoves(s, {f}, {{t, c.rs->theta, c.p, 0}})) {
+                    ++S.zeroPose;
+                    ++repaired;
+                    pocketsValid = false;
+                    done = true;
+                    break;
+                }
+                continue;
+            }
+            if (static_cast<int>(c.R.size()) > P.faMaxRelease) continue;
+            if (P.faLocal > 0) {   // local mode: also release the items next to the target pose
+                const geom::AABB box = geom::grown(shifted(c.rs->local, c.p).box, P.faLocal);
+                for (int j = 0; j < s.size(); ++j) {
+                    if (j == f || std::find(c.R.begin(), c.R.end(), j) != c.R.end()) continue;
+                    if (geom::overlaps(box, s.item(j).world.box)) c.R.push_back(j);
+                }
+                if (static_cast<int>(c.R.size()) > 2 * P.faMaxRelease) continue;
+            }
+            std::stable_sort(c.R.begin(), c.R.end(), [&](int a, int b) {
+                return pr.types[s.item(a).rs.type].area > pr.types[s.item(b).rs.type].area;
+            });
+            for (int j : c.R) c.rel += pr.types[s.item(j).rs.type].area;
+            cands.push_back(std::move(c));
+        }
+        if (done) continue;
+        if (cands.empty()) { ++S.noPose; continue; }
+        if (!P.faRandom)
+            std::stable_sort(cands.begin(), cands.end(), [](const FaPose& a, const FaPose& b) {
+                return a.rel < b.rel || (a.rel == b.rel && a.v < b.v);
+            });
+        // (2) release and repack: the target at its explanatory pose, the released items re-placed by NFP
+        // insertion in a window around them, everything else fixed
+        int tries = 0;
+        for (const FaPose& c : cands) {
+            if (tries++ >= P.faTries || !budgetLeft()) break;
+            ++S.tries;
+            struct Acc { double& a; Clock::time_point t; ~Acc() { a += since(t); } } acc{S.tTries, Clock::now()};
+            geom::AABB win = shifted(c.rs->local, c.p).box;
+            for (int j : c.R) {
+                const geom::AABB& b = s.item(j).world.box;
+                win = {std::fmin(win.x0, b.x0), std::fmin(win.y0, b.y0), std::fmax(win.x1, b.x1), std::fmax(win.y1, b.y1)};
+            }
+            Inserter ins(s, cache, win.x0 - P.faWin, win.x1 + P.faWin, ctl.dl);
+            for (int j : c.R) skip[j] = 1;
+            bool ok = true;
+            for (int j = 0; j < s.size() && ok; ++j)
+                if (j != f && !skip[j]) ok = ins.addFixed(s.item(j).rs.type, s.item(j).rs.theta, s.item(j).p);
+            for (int j : c.R) skip[j] = 0;
+            ok = ok && ins.addFixed(t, c.rs->theta, c.p);
+            std::vector<int> ids{f};
+            std::vector<validate::Placement> pls{{t, c.rs->theta, c.p, 0}};
+            for (int j : c.R) {
+                if (!ok) break;
+                validate::Placement pl;
+                ok = ins.place(s.item(j).rs.type, pl);
+                ids.push_back(j);
+                pls.push_back(pl);
+            }
+            if (fadbg)
+                std::fprintf(stderr, "fadbg   try pose v=%.3g at (%.0f,%.0f) R=%zu rel=%.0f placed %zu of %zu -> %s\n", c.v, c.p.x,
+                             c.p.y, c.R.size(), c.rel, pls.size() - 1 - (ok ? 0 : 1), c.R.size(), ok ? "ok" : "fail");
+            if (ok && commitMoves(s, ids, pls)) {
+                ++S.released;
+                ++repaired;
+                pocketsValid = false;
+                break;
+            }
+        }
+    }
+    if (s.pairCount() == 0) ++S.solved;
+    S.seconds += std::chrono::duration<double>(Clock::now() - t0).count();
+    return repaired;
+}
+
+bool faKick(State& s, const Params& P, Rng& rng, FaStats* st) {
+    std::vector<int> targets;
+    s.collidingItems(targets);
+    if (targets.empty()) return false;
+    const int f = targets[rng.below(static_cast<int>(targets.size()))];
+    const io::Problem& pr = s.problem();
+    std::vector<Pocket> pockets;
+    findPockets(s, P.faDelta, pockets);
+    const int t = s.item(f).rs.type;
+    const double areaF = pr.types[t].area;
+    const geom::AABB& fb = s.item(f).rs.obox;
+    std::vector<int> elig;
+    for (int k = 0; k < static_cast<int>(pockets.size()); ++k) {
+        if (pockets[k].area < P.faMinPocket * areaF) continue;
+        pockets[k].score = pocketScore(pockets[k], areaF, fb.x1 - fb.x0, fb.y1 - fb.y0);
+        elig.push_back(k);
+    }
+    if (elig.empty()) return false;
+    int k = elig[0];
+    if (P.faRandom) k = elig[rng.below(static_cast<int>(elig.size()))];
+    else
+        for (int e : elig)
+            if (pockets[e].score > pockets[k].score) k = e;
+    FaPose c;
+    if (!explanatoryPose(s, f, pockets[k], rng, c)) return false;
+    s.move(f, *c.rs, c.p);
+    if (st) ++st->kicks;
+    return true;
+}
 
 std::optional<std::vector<validate::Placement>> explore(State& s, const std::vector<validate::Placement>& start,
                                                          const Params& P, Rng& rng, Control& ctl,
@@ -61,7 +587,19 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
     ExploreStats& S = st ? *st : local;
     const double L = s.problem().L;
     Searcher srch(s, P, rng);
+    if ((P.faMode & 8) && hooks.cache) {   // ALGO §14.13: repair the last few failed targets inside separate()
+        ctl.repair = [&s, &hooks, &P, &rng, &ctl, &S]() { faRepair(s, *hooks.cache, P, rng, ctl, &S.fa); };
+        ctl.repairPairs = P.faMaxPairs;
+    }
+    struct ResetRepair { Control& c; ~ResetRepair() { c.repair = nullptr; } } resetRepair{ctl};
     s.load(start, 3.0 * L);
+    // Step 0 (ALGO §14.17): an item that fits [0, L] x [0, W] at no policy angle makes N unreachable. Without
+    // this check its empty IFP left it outside every shrunk container, separate() reported success at once and
+    // the length never dropped: explore() spun on no-op separations until the deadline.
+    if (minFitLength(s) > L) {
+        ++S.unreachable;
+        return std::nullopt;
+    }
     if (s.pairCount() > 0) {
         // Not expected for BLF layouts; make the start feasible inside the strip first.
         const SepResult r = srch.separate(P.nMaxExplore, ctl, &S.sep);
@@ -72,9 +610,11 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
     double lbest = s.usedLength();
     if (hooks.onFeasible) hooks.onFeasible(s, lbest);
     double r = P.r0;
+    double rMaxN = P.rMax;    // rCapFail (ALGO §14.17): lowered to rCapFail after the first failed separation
     int fails = 0;
     int contFails = 0;        // failMode 1: consecutive failed separations at ltry from the kept infeasible state
     double lcont = 0.0;       // failMode 1: length of the kept infeasible state
+    double jumpGap = P.rJump > 0.0 ? P.rJump * lbest : -1.0;   // rJump: try L directly once lbest - L <= jumpGap
     while (true) {
         if (lbest <= L) {
             s.restore(bestFeas);
@@ -92,7 +632,7 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
                 if (s.pairCount() == 0) {
                     s.poses(bestFeas);
                     lbest = s.usedLength();
-                    r = P.r0;
+                    if (P.adoptR == 0) r = P.r0;   // adoptR 1: keep this worker's step (ALGO §14.17)
                     fails = 0;
                     contFails = 0;
                     ++S.adopted;
@@ -102,36 +642,66 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
             }
         }
         double ltry;
+        const double re = r * hooks.rScale;   // this worker's step (stepDiv); == r by default
         if (contFails > 0) {
             // failMode 1 (sparrow-style): keep the best infeasible state of the failed attempt at the
             // same length, disrupt it and separate again instead of falling back to bestFeas.
             ltry = lcont;
             ++S.disrupts;
-            disrupt(s, rng);
+            if (!((P.faMode & 4) && faKick(s, P, rng, &S.fa))) disrupt(s, rng);
         } else {
-            ltry = std::max(L, lbest * (1.0 - r));
+            double rs = re;
+            if (jumpGap >= 0.0 && lbest - L <= jumpGap) {
+                rs = 1.0 - L / lbest;              // rJump: straight to L; the next direct try needs half the gap
+                jumpGap = 0.5 * (lbest - L);
+            }
+            ltry = std::max(L, lbest * (1.0 - rs));
             s.restore(bestFeas);
-            if (P.shrinkMode == 1) {
+            const int split = (P.splitMode > 0 && rs <= P.splitBelow) ? P.splitMode : 0;
+            if (split == 2) {
+                shrinkSparse(s, lbest, lbest - ltry, rng, P.splitK, bestFeas);
+            } else if (P.shrinkMode == 1 || split == 1) {
                 s.setLc(lbest);
                 s.shrinkAt(rng.uni(0.0, lbest), lbest - ltry);
             } else {
                 s.setLc(ltry);
             }
+            // step 0: items whose angle no longer fits the shorter container take a fitting policy angle
+            if (!fitContainer(s)) {
+                ++S.unreachable;
+                return std::nullopt;
+            }
+            if ((P.faMode & 2) && hooks.cache && s.pairCount() > 0 && s.pairCount() <= P.faMaxPairs) {
+                const long long p0 = s.pairCount();
+                faRepair(s, *hooks.cache, P, rng, ctl, &S.fa);
+                if (hooks.debug >= 0)
+                    std::fprintf(stderr, "dbg w%d fa-tail ltry=%.1f pairs %lld -> %lld\n", hooks.debug, ltry, p0, s.pairCount());
+            }
         }
-        const int nMax = ltry <= L ? P.nMaxFinal : P.nMaxExplore;
+        const int nMax = ltry <= L ? P.nMaxFinal : (P.nMaxSmall > 0 && re <= P.splitBelow) ? P.nMaxSmall : P.nMaxExplore;
         const long long it0 = S.sep.iters, mv0 = S.sep.moves, ev0 = s.evals;
         const auto tc = Clock::now();
-        const SepResult res = srch.separate(nMax, ctl, &S.sep);
+        SepResult res = srch.separate(nMax, ctl, &S.sep);
         if (hooks.debug >= 0)
             std::fprintf(stderr, "dbg w%d sep ltry=%.1f (lbest %.1f r=%.4f cont=%d) -> %s in %.3f s, %lld iters, %lld moves, %lld evals, pairs=%lld z=%.4g\n",
                          hooks.debug, ltry, lbest, r, contFails,
                          res == SepResult::Feasible ? "OK" : res == SepResult::Stopped ? "stop" : "fail",
                          std::chrono::duration<double>(Clock::now() - tc).count(), S.sep.iters - it0, S.sep.moves - mv0,
                          s.evals - ev0, s.pairCount(), s.overlap());
+        if (res == SepResult::Infeasible && (P.faMode & 1) && hooks.cache && s.pairCount() <= P.faMaxPairs) {
+            // GeoNest-style repair of the failed targets left by GLS (ALGO §14.13)
+            const long long p0 = s.pairCount();
+            const auto tf = Clock::now();
+            const int nrep = faRepair(s, *hooks.cache, P, rng, ctl, &S.fa);
+            if (s.pairCount() == 0) res = SepResult::Feasible;
+            if (hooks.debug >= 0)
+                std::fprintf(stderr, "dbg w%d fa ltry=%.1f pairs %lld -> %lld (%d repaired) in %.3f s\n", hooks.debug, ltry,
+                             p0, s.pairCount(), nrep, std::chrono::duration<double>(Clock::now() - tf).count());
+        }
         if (res == SepResult::Feasible) {
             s.poses(bestFeas);
             lbest = s.usedLength();
-            r = std::min(P.rMax, 1.5 * r);
+            r = std::min(rMaxN, 1.5 * r);
             fails = 0;
             contFails = 0;
             ++S.shrinkOk;
@@ -144,13 +714,14 @@ std::optional<std::vector<validate::Placement>> explore(State& s, const std::vec
             continue;
         }
         ++S.shrinkFail;
+        if (P.rCapFail > 0.0 && P.rCapFail < rMaxN) rMaxN = P.rCapFail;
         if (P.failMode == 1) {
             if (++contFails <= P.maxContFails) {
                 lcont = ltry;
                 continue;
             }
             contFails = 0;
-            r = std::max(P.rMin, 0.5 * r);
+            r = std::min(rMaxN, std::max(P.rMin, 0.5 * r));
             continue;
         }
         r = std::max(P.rMin, 0.5 * r);
@@ -347,6 +918,8 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
                 };
                 ExploreHooks hooks;
                 hooks.debug = std::getenv("NEST_DEBUG") ? k : -1;
+                hooks.cache = &cache;
+                if (cfg.params.stepDiv > 1.0) hooks.rScale = std::pow(cfg.params.stepDiv, -static_cast<double>(k % 4));
                 double myBest = std::numeric_limits<double>::infinity();   // this worker's best length for N
                 hooks.onFeasible = [&](const State& cur, double len) {
                     myBest = std::min(myBest, len);
@@ -385,10 +958,17 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
                         myBest = len;
                         return true;
                     };
+                const long long unreach0 = W.ex.unreachable;
                 std::optional<std::vector<validate::Placement>> lay = explore(st, start, cfg.params, rng, ctl, hooks, &W.ex);
                 W.evals = st.evals;
                 if (!lay) {
                     if (cfg.iters > 0 && itersLeft <= 0) break;
+                    if (W.ex.unreachable > unreach0) {   // step 0: N cannot be reached with this policy; stop
+                        if (cfg.verbose)
+                            std::fprintf(stderr, "nest: phase2 worker %d: N=%d unreachable (a piece fits no policy angle)\n",
+                                         k, N);
+                        break;
+                    }
                     continue;   // aborted: another worker solved N, or time is up (loop condition)
                 }
                 std::lock_guard<std::mutex> lk(sh.m);
@@ -438,7 +1018,15 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
         out.sepFeasible += w.ex.sep.feasible;
         out.disrupts += w.ex.disrupts;
         out.workerSeconds += w.seconds;
+        out.fa.add(w.ex.fa);
     }
+    if (cfg.params.faMode && cfg.verbose)
+        std::fprintf(stderr,
+                     "nest: phase2 fa calls=%lld targets=%lld direct=%lld zero=%lld released=%lld tries=%lld pockets=%lld "
+                     "nopose=%lld solved=%lld kicks=%lld time=%.3f s (direct %.3f, pockets %.3f, tries %.3f)\n",
+                     out.fa.calls, out.fa.targets, out.fa.direct, out.fa.zeroPose, out.fa.released, out.fa.tries,
+                     out.fa.pockets, out.fa.noPose, out.fa.solved, out.fa.kicks, out.fa.seconds, out.fa.tDirect,
+                     out.fa.tPockets, out.fa.tTries);
     out.gains = sh.gains;
     out.progress = sh.progress;
     out.stalled = sh.stalled;
