@@ -48,6 +48,14 @@ python tools/viz.py <input.json> <output.json> -o out.svg  # draw a layout
 
 The training data goes in `data/raw/train/` (not in the repo).
 
+Held-out ESICUP set (public nesting benchmarks, generalisation check only): put the sparrow
+`data/input` JSON files in `data/external/esicup/`, then
+
+```sh
+python tools/esicup_convert.py                                   # -> data/external/esicup_contest/
+python tools/bench.py --data data/external/esicup_contest --all --jobs 2
+```
+
 ## Test bench UI
 
 ```sh

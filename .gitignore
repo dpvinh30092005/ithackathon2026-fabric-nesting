@@ -17,3 +17,5 @@ node_modules/
 # IDE và cấu hình Claude Code riêng từng máy
 .idea/
 .claude/
+/data/synth/
+/data/external/
