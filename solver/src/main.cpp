@@ -1,6 +1,7 @@
 // nest <input.json> <output.json> [--time S=100] [--seed K=1] [--threads T=hw] [--phase1-only]
 //      [--iters N] [--free-rot 0|1] [--stall S=0]
 // nest --validate <input.json> <layout.json>
+// nest <input.json> --dump-shapes <shapes.json>   (figures: per-type orig / colShape / nfpShape, then exit)
 //
 // Solve mode (docs/ALGO.md §3, §4, §5, §6): writes the empty layout at once, then runs phase 1
 // (NFP bottom-left-fill portfolio), validates the best layout with validate::check (dropping
@@ -57,7 +58,8 @@ namespace {
 void usage() {
     std::cerr << "usage: nest <input.json> <output.json> [--time S] [--seed K] [--threads T] [--phase1-only]\n"
                  "                 [--iters N] [--free-rot 0|1] [--stall S] [--variants V] [--p1-threads T] [--p1-cap S]\n"
-                 "       nest --validate <input.json> <layout.json>\n";
+                 "       nest --validate <input.json> <layout.json>\n"
+                 "       nest <input.json> --dump-shapes <shapes.json>\n";
     std::exit(1);
 }
 
@@ -100,6 +102,54 @@ int runValidate(const std::string& inPath, const std::string& layoutPath) {
     out["violations"] = vs;
     std::cout << out.dump(2) << "\n";
     return valid ? 0 : 1;
+}
+
+// --dump-shapes (figures, opt-in): write every type's shapes exactly as the solver builds them, in
+// the local frame (input vertices minus the shoelace centroid c), then exit. No solve, no output layout.
+int runDumpShapes(const std::string& inPath, const std::string& dumpPath) {
+    io::Problem pr;
+    try {
+        pr = io::readProblem(inPath);
+    } catch (const io::InputError& e) {
+        fail(e.what());
+    }
+    auto ringJson = [](const geom::Ring& r) {
+        json a = json::array();
+        for (const geom::Vec2& v : r) a.push_back({v.x, v.y});
+        return a;
+    };
+    json doc;
+    doc["input"] = inPath;
+    doc["L"] = pr.L;
+    doc["W"] = pr.W;
+    doc["col_delta"] = io::kColDelta;
+    doc["nfp_extra"] = io::kNfpExtra;
+    doc["simplify_frac"] = io::kSimplifyFrac;
+    doc["set_area"] = pr.setArea;
+    doc["ub"] = pr.ub;
+    doc["ub_gap"] = pr.ubGap;
+    json types = json::array();
+    for (const io::PieceType& t : pr.types) {
+        json o;
+        o["id"] = t.id;
+        o["quantity"] = t.quantity;
+        o["is_circle"] = t.isCircle;
+        o["radius"] = t.radius;
+        o["centroid"] = {t.c.x, t.c.y};
+        o["area"] = t.area;
+        o["offset_area_lb"] = t.offsetArea;
+        o["orig"] = ringJson(t.orig);       // P - c, CCW (empty for circles)
+        o["col"] = ringJson(t.col.ring);    // colShape: simplifyOutward(inflateMiter(orig, 0.501), 0.0025)
+        o["nfp"] = ringJson(t.nfpShape);    // nfpShape (phase-1 NFPs)
+        types.push_back(o);
+    }
+    doc["types"] = types;
+    std::ofstream f(dumpPath, std::ios::binary | std::ios::trunc);
+    if (!f) fail("cannot open " + dumpPath);
+    f << doc.dump(1) << "\n";
+    f.close();
+    if (!f) fail("write failed: " + dumpPath);
+    return 0;
 }
 
 // The output file and the summary of the layout it holds. Every write goes to <path>.tmp and is
@@ -228,6 +278,7 @@ int main(int argc, char** argv) {
     int p1Threads = 0;        // test knob (ALGO §14.16): phase-1 portfolio threads (0: --threads)
     double p1CapArg = -1.0;   // test knob (ALGO §14.16): phase-1 time cap in s (< 0: min(12, time - reserve))
     bool validateMode = false, phase1Only = false;
+    std::string dumpPath;   // --dump-shapes (default off)
     opt::Params p2params;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -251,6 +302,7 @@ int main(int argc, char** argv) {
             }
             else if (a == "--phase1-only") phase1Only = true;
             else if (a == "--validate") validateMode = true;
+            else if (a == "--dump-shapes") dumpPath = next();
             else if (!a.empty() && a[0] == '-') fail("unknown option " + a);
             else if (inPath.empty()) inPath = a;
             else if (outPath.empty()) outPath = a;
@@ -258,6 +310,10 @@ int main(int argc, char** argv) {
         } catch (const std::logic_error&) {
             fail("bad numeric value for " + a);
         }
+    }
+    if (!dumpPath.empty()) {
+        if (inPath.empty() || !outPath.empty() || validateMode) usage();
+        return runDumpShapes(inPath, dumpPath);
     }
     if (inPath.empty() || outPath.empty()) usage();
     if (validateMode) return runValidate(inPath, outPath);
