@@ -81,3 +81,15 @@
 
 - `research/directional_profile.{hpp,cpp}` and [measurement report](research/directional_profile.md) — baseline timing, weighted event replay and offline translation probes
 - `solver/tests/test_directional_profile.cpp` — P01–P08 fixtures for observation and replay
+
+### D3-L0 restricted construction
+
+- `solver/src/place/blf.cpp` — private D3_LOOKAHEAD hooks, isolated branch copies and one-successor construction
+- `research/lookahead.hpp` and `research/lookahead.cpp` — experimental interface, counters and fixed-target control/treatment drivers
+- `research/lookahead_run.py` — frozen manifest, Windows supervision, independent checks and accounting
+- `solver/tests/test_lookahead.cpp` and [verification record](research/lookahead.md) — deterministic L0-A/B fixtures, frozen L0-C protocol and NO-GO closeout
+
+### Implementation plan and research history
+
+- [Implementation Plan v1.5](AI/decisions_log/12_15/Fabric_Nesting_Implementation_Plan_v1.5.md) — active architecture, correctness requirements, research decisions and approval gates
+- [Research History v1.0](research/Fabric_Nesting_Research_History_v1.0.md) — investigation records, evidence limits, reusable components and reconsideration criteria

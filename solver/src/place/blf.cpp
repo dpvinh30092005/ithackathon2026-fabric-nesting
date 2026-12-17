@@ -10,6 +10,11 @@
 
 #include "collide/grid.hpp"
 #include "geom/polygon.hpp"
+#ifdef D3_LOOKAHEAD
+#include "lookahead.hpp"
+#include <limits>
+#include <stdexcept>
+#endif
 
 namespace place {
 
@@ -17,6 +22,7 @@ namespace {
 
 constexpr double kTieTol = 1e-6;   // mm: criterion values closer than this tie (then lower y wins)
 
+#ifndef D3_LOOKAHEAD
 uint64_t splitmix(uint64_t& s) {
     uint64_t z = (s += 0x9E3779B97F4A7C15ULL);
     z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
@@ -24,6 +30,7 @@ uint64_t splitmix(uint64_t& s) {
     return z ^ (z >> 31);
 }
 double uniform01(uint64_t& s) { return static_cast<double>(splitmix(s) >> 11) * (1.0 / 9007199254740992.0); }
+#endif
 
 IBox boxOfPaths(const Paths64& ps) {
     IBox b{INT64_MAX, INT64_MAX, INT64_MIN, INT64_MIN};
@@ -50,6 +57,7 @@ collide::Shape translatedShape(const collide::Shape& s, geom::Vec2 d) {
     return o;
 }
 
+#ifndef D3_LOOKAHEAD
 // Longest side of the minimum-area bounding rectangle (the mbr4 primary angle puts it on x).
 double mbrLength(const io::PieceType& T) {
     if (T.isCircle) return 2 * T.radius;
@@ -58,6 +66,7 @@ double mbrLength(const io::PieceType& T) {
     const geom::AABB b = geom::bounds(geom::rotated(T.orig, th));
     return std::fmax(b.x1 - b.x0, b.y1 - b.y0);
 }
+#endif
 
 struct Part {
     const KindInfo* ki;   // global kind or an entry of `extra`
@@ -99,6 +108,9 @@ public:
     bool place(int type, std::vector<validate::Placement>& out, BlfStats& st) {
         struct Best { bool ok = false; int kind = -1; int64_t px = 0, py = 0; double val = 0, ylow = 0; } best;
         for (int k : kinds_.policyKinds(type, cfg_.policy)) {
+#ifdef D3_LOOKAHEAD
+            if (onlyKind_ >= 0 && k != onlyKind_) continue;
+#endif
             const KindInfo& ki = kinds_[k];
             const int64_t ix0 = static_cast<int64_t>(std::ceil((x0_ - ki.origBox.x0) * kScale)) + 1;
             const int64_t ix1 = static_cast<int64_t>(std::floor((Lmax_ - ki.origBox.x1) * kScale)) - 1;
@@ -115,6 +127,9 @@ public:
                 if (best.ok && sx0 / kScale + critOff > best.val + kTieTol) break;   // cannot win any more
                 if (sx0 > sx1) { if (!nonEmptySeen) ptr_[k] = s + 1; continue; }
                 const Paths64& reg = region(k, ki, s, sx0, sx1, iy0, iy1, st);
+#ifdef D3_LOOKAHEAD
+                if (dl_.expired()) return false;
+#endif
                 if (reg.empty()) { if (!nonEmptySeen) ptr_[k] = s + 1; continue; }
                 if (!nonEmptySeen) { ptr_[k] = s; nonEmptySeen = true; }
                 cand_.clear();
@@ -125,6 +140,9 @@ public:
                 cand_.erase(std::unique(cand_.begin(), cand_.end()), cand_.end());
                 bool found = false;
                 for (const auto& c : cand_) {
+#ifdef D3_LOOKAHEAD
+                    if (dl_.expired()) return false;
+#endif
                     if (!verify(ki, c.first, c.second)) { ++st.rejected; continue; }
                     const double val = c.first / kScale + critOff;
                     const double ylow = c.second / kScale + ki.origBox.y0;
@@ -138,6 +156,13 @@ public:
             }
         }
         if (!best.ok) return false;
+#ifdef D3_LOOKAHEAD
+        if (dl_.expired()) return false;
+        if (capture_) {
+            *capture_ = {best.kind, best.px, best.py, best.val, best.ylow};
+            return true;
+        }
+#endif
         const KindInfo& ki = kinds_[best.kind];
         const geom::Vec2 p{best.px / kScale, best.py / kScale};
         commit(&ki, best.kind, best.px, best.py, p);
@@ -200,6 +225,10 @@ private:
                 for (int id = e->done; id < static_cast<int>(parts_.size()); ++id) addClips(id, k, rb.x0, rb.x1, rb.y0, rb.y1);
         }
         e->done = static_cast<int>(parts_.size());
+#ifdef D3_LOOKAHEAD
+        // A cancelled constructor is discarded in full. Never resume a partial region.
+        if (dl_.expired()) return e->region;
+#endif
         if (clips_.empty() || e->region.empty()) return e->region;
         ++st.regions;
         const auto tc = std::chrono::steady_clock::now();
@@ -227,6 +256,9 @@ private:
     }
 
     void addClips(int id, int k, int64_t sx0, int64_t sx1, int64_t iy0, int64_t iy1) {
+#ifdef D3_LOOKAHEAD
+        if (dl_.expired()) return;
+#endif
         const Part& j = parts_[id];
         const Nfp& f = nfpOf(j, k);
         if (f.box.x0 + j.px > sx1 || f.box.x1 + j.px < sx0 || f.box.y0 + j.py > iy1 || f.box.y1 + j.py < iy0) return;
@@ -268,9 +300,291 @@ private:
     Paths64 clips_;
     std::vector<std::pair<int64_t, int64_t>> cand_;
     double length_ = 0.0;
+#ifdef D3_LOOKAHEAD
+    l0::Pick* capture_ = nullptr;
+    int onlyKind_ = -1;
+
+    // Only global KindInfo pointers can be shared. Grid and all nested containers
+    // have value semantics. Transient query buffers start empty.
+    Blf(const Blf& b)
+        : pr_(b.pr_), cache_(b.cache_), kinds_(b.kinds_), cfg_(b.cfg_), dl_(b.dl_), x0_(b.x0_),
+          Lmax_(b.Lmax_), sw_(b.sw_), grid_(b.grid_), ptr_(b.ptr_), rc_(b.rc_),
+          parts_(b.parts_), length_(b.length_) {
+        if (!b.extra_.empty() || !b.extraNfp_.empty() || b.capture_)
+            throw std::logic_error("unsupported scratch prefix");
+    }
+
+    // Exact local cyclic vertex match under a signed axis permutation.
+    // Uncertain symmetries are kept. A common bounding box is insufficient.
+    bool sameShape(const l0::Pick& a, const l0::Pick& b) const {
+        if (a.kind == b.kind) return true;
+        const auto& ka = kinds_[a.kind];
+        const auto& kb = kinds_[b.kind];
+        if (ka.type != kb.type) return false;
+        const auto& t = pr_.types[ka.type];
+        if (t.isCircle) return true;
+        const double quarter = std::acos(-1.0) / 2;
+        const int turns = static_cast<int>(std::lround((kb.theta - ka.theta) / quarter));
+        if (kb.theta - ka.theta != turns * quarter) return false;
+        auto turn = [turns](geom::Vec2 v) {
+            for (int i = 0; i < (turns + 4) % 4; ++i) v = {-v.y, v.x};
+            return v;
+        };
+        const auto& ring = t.orig;
+        auto first = std::find(ring.begin(), ring.end(), turn(ring.front()));
+        if (first == ring.end()) return false;
+        size_t j = first - ring.begin();
+        for (auto v : ring) {
+            if (turn(v) != ring[j]) return false;
+            j = (j + 1) % ring.size();
+        }
+        return true;
+    }
+
+    l0::Status scan(int type, int only, l0::Pick& pick, BlfStats& st) {
+        std::vector<validate::Placement> unused;
+        capture_ = &pick;
+        onlyKind_ = only;
+        const bool ok = place(type, unused, st);
+        capture_ = nullptr;
+        onlyKind_ = -1;
+        if (dl_.expired()) return l0::Status::cancelled;
+        return ok ? l0::Status::complete : l0::Status::exhausted;
+    }
+
+public:
+    template<class Work>
+    void scratch(const Layout& parent, l0::Copies& counts, Work work) const {
+        const auto start = Deadline::Clock::now();
+        Blf trial(*this);
+        Layout layout = parent;
+        ++counts.count;
+        counts.seconds += std::chrono::duration<double>(Deadline::Clock::now() - start).count();
+        // Measurable payload lower bound. Grid internals and allocation overhead excluded.
+        counts.payloadBytes += parts_.size() * sizeof(Part) + parent.items.size() * sizeof(validate::Placement)
+                             + ptr_.size() * sizeof(int64_t);
+        for (const auto& p : parts_)
+            counts.payloadBytes += p.col.ring.size() * sizeof(geom::Vec2) + p.col.poles.size() * sizeof(geom::Circle);
+        for (const auto& row : rc_)
+            for (const auto& e : row)
+                for (const auto& path : e.region) counts.payloadBytes += path.size() * sizeof(Point64);
+        work(trial, layout);
+    }
+
+    l0::Status choices(int type, const Layout& out, l0::Choices& picks, BlfStats& st, l0::Copies& copies) {
+        // The normal pass alone advances the parent region cache. Each further
+        // pass sees exactly one policy kind, so no incumbent can prune that kind.
+        auto status = scan(type, -1, picks.greedy, st);
+        if (status != l0::Status::complete) return status;
+        scratch(out, copies, [&](Blf& search, Layout&) {
+            for (int k : kinds_.policyKinds(type, cfg_.policy)) {
+                if (dl_.expired()) return;
+                if (k == picks.greedy.kind) continue;
+                ++picks.orientations;
+                l0::Pick p;
+                if (search.scan(type, k, p, st) != l0::Status::complete) continue;
+                const auto dx = std::abs(p.x - picks.greedy.x), dy = std::abs(p.y - picks.greedy.y);
+                if (dx <= 1 && dy <= 1 && sameShape(picks.greedy, p)) {
+                    // Quarter-turn trig followed by ceil can shift a symmetric pose by one
+                    // grid step. Suppress that redundant probe, never reuse its feasibility.
+                    if (!dx && !dy) ++picks.equivalent;
+                    else ++picks.adjacent;
+                    continue;
+                }
+                auto& alt = picks.other;
+                if (alt.kind < 0 || p.criterion < alt.criterion - kTieTol ||
+                    (std::fabs(p.criterion - alt.criterion) <= kTieTol && p.bottom < alt.bottom - kTieTol))
+                    alt = p;
+            }
+        });
+        return dl_.expired() ? l0::Status::cancelled : l0::Status::complete;
+    }
+
+    void apply(const l0::Pick& pick, Layout& out, BlfStats& st) {
+        const KindInfo& ki = kinds_[pick.kind];
+        const geom::Vec2 p{pick.x / kScale, pick.y / kScale};
+        commit(&ki, pick.kind, pick.x, pick.y, p);
+        out.items.push_back({ki.type, ki.theta, p, 0});
+        noteLength(p.x + ki.origBox.x1);
+        ++st.placements;
+    }
+
+    bool separateFrom(const Blf& parent) const {
+        if (parts_.size() <= parent.parts_.size() || !grid_.contains(static_cast<int>(parent.parts_.size())) ||
+            parent.grid_.contains(static_cast<int>(parent.parts_.size())) || ptr_.data() == parent.ptr_.data())
+            return false;
+        for (size_t i = 0; i < rc_.size(); ++i)
+            if (!rc_[i].empty() && rc_[i].data() == parent.rc_[i].data()) return false;
+        return true;
+    }
+#endif
 };
 
 }  // namespace
+#ifdef D3_LOOKAHEAD
+namespace l0 {
+namespace {
+struct Probe {
+    Status status = Status::error;
+    double pair = std::numeric_limits<double>::infinity();
+    validate::Placement next;
+};
+
+Probe probe(const Blf& b, const Layout& out, const Pick& pick, int nextType,
+            const io::Problem& pr, Deadline dl, Result& result, Hook hook) {
+    auto& s = result.stats;
+    if (s.attempts >= maxProbes) throw std::logic_error("probe limit");
+    ++s.attempts;
+    Probe p;
+    try {
+        b.scratch(out, s.copies, [&](Blf& trial, Layout& copy) {
+            if (dl.expired()) return;
+            trial.apply(pick, copy, result.work);
+            if (hook) hook(Phase::trial, s.attempts);
+            if (dl.expired()) return;
+            if (!trial.place(nextType, copy.items, result.work)) {
+                p.status = Status::exhausted;
+                return;
+            }
+            p.next = copy.items.back();
+            p.pair = usedLength(pr, {copy.items[out.items.size()], p.next});
+            if (!std::isfinite(p.pair)) throw std::runtime_error("nonfinite extent");
+            p.status = Status::complete;
+        });
+    } catch (...) {
+        ++s.errors;
+        throw;
+    }
+    if (dl.expired()) { p.status = Status::cancelled; ++s.cancelled; }
+    else if (p.status == Status::complete) ++s.successful;
+    else if (p.status == Status::exhausted) ++s.failed;
+    else throw std::logic_error("unfinished trial");
+    return p;
+}
+
+Status build(const io::Problem& pr, NfpCache& cache, int sets, BlfConfig cfg, Deadline dl,
+             Result& result, Hook hook) {
+    if (sets <= 0 || cfg.policy < 0 || cfg.policy >= 4) throw std::invalid_argument("invalid L0 configuration");
+    if (dl.expired()) return Status::cancelled;
+    const auto order = itemOrder(pr, sets, cfg);
+    Blf b(pr, cache, cfg, 0, dl);
+    Layout out;
+    auto& s = result.stats;
+    auto& st = result.work;
+    for (size_t i = 0; i < order.size(); ++i) {
+        if (dl.expired()) return Status::cancelled;
+        if (i + 1 == order.size() || order[i] == order[i+1] || s.transitions == maxTransitions) {
+            if (!b.place(order[i], out.items, st)) return dl.expired() ? Status::cancelled : Status::exhausted;
+            continue;
+        }
+        ++s.transitions;
+        Choices c;
+        const auto state = b.choices(order[i], out, c, st, s.copies);
+        s.orientations += c.orientations;
+        s.equivalent += c.equivalent;
+        s.adjacent += c.adjacent;
+        if (state != Status::complete) return state;
+        if (c.other.kind < 0) {
+            if (dl.expired()) return Status::cancelled;
+            b.apply(c.greedy, out, st);
+            continue;
+        }
+        ++s.alternatives;
+        const int next = order[i+1];
+        const Probe g = probe(b, out, c.greedy, next, pr, dl, result, hook);
+        if (g.status == Status::cancelled || dl.expired()) return Status::cancelled;
+        const Probe a = probe(b, out, c.other, next, pr, dl, result, hook);
+        if (a.status == Status::cancelled || dl.expired()) return Status::cancelled;
+        if (g.status == Status::exhausted && a.status == Status::exhausted) return Status::exhausted;
+        const double prefix = b.length();
+        const double greedy = std::max(prefix, g.pair), alt = std::max(prefix, a.pair);
+        const bool change = greedy - alt > kTieTol;
+        if (g.status == Status::complete && a.status == Status::complete) {
+            ++s.comparable;
+            if (change) ++s.strict;
+            if (std::fabs(greedy - alt) <= kTieTol) {
+                ++s.ties;
+                if (std::fabs(g.pair - a.pair) > kTieTol) ++s.plateaus;
+            }
+        } else if (change) ++s.rescued;
+
+        if (hook) hook(Phase::beforeCommit, s.attempts);
+        if (dl.expired()) return Status::cancelled;
+        b.apply(change ? c.other : c.greedy, out, st);
+        // The next occurrence is consumed here, without recursively branching on it.
+        if (hook) hook(Phase::replay, s.attempts);
+        if (dl.expired()) return Status::cancelled;
+        const bool ok = b.place(next, out.items, st);
+        if (dl.expired()) return Status::cancelled;
+        const auto& predicted = (change ? a : g).next;
+        const auto& actual = out.items.back();
+        if (!ok || predicted.type != actual.type || predicted.p != actual.p || predicted.theta != actual.theta)
+            throw std::logic_error("successor replay mismatch");
+        ++s.replayed;
+        ++s.decisions;
+        if (change) ++s.accepted;
+        if (i + 2 < order.size() && next != order[i+2]) ++s.skipped;
+        ++i;
+    }
+    if (out.items.size() != order.size()) throw std::logic_error("lost occurrence");
+    out.length = b.length();
+    assignSets(pr, out.items);
+    if (dl.expired()) return Status::cancelled;
+    result.layout = std::move(out);
+    return Status::complete;
+}
+}  // namespace
+
+Result construct(const io::Problem& pr, NfpCache& cache, int sets, BlfConfig cfg, Deadline dl, Hook hook) {
+    const auto start = Deadline::Clock::now();
+    Result r;
+    try {
+        r.status = build(pr, cache, sets, cfg, dl, r, hook);
+        if (dl.expired()) { r.status = Status::cancelled; r.layout = {}; }
+    } catch (const std::exception& ex) { r.error = ex.what(); }
+    catch (...) { r.error = "unknown construction error"; }
+    r.work.seconds = std::chrono::duration<double>(Deadline::Clock::now() - start).count();
+    return r;
+}
+
+Audit audit(const io::Problem& pr, NfpCache& cache, int sets, BlfConfig cfg, size_t index,
+            Deadline dl, bool injectUnsupported, std::atomic<bool>* cancelAfterCopy) {
+    Blf b(pr, cache, cfg, 0, dl);
+    BlfStats st;
+    Audit a;
+    if (injectUnsupported) {
+        b.addFixed({0, 0.123456789, {50, 50}, 0});
+        b.scratch(a.resumed, a.copies, [](Blf&, Layout&) {});
+        throw std::runtime_error("unsupported state was accepted");
+    }
+    const auto order = itemOrder(pr, sets, cfg);
+    if (index >= order.size()) throw std::invalid_argument("invalid audit position");
+    for (size_t i = 0; i < order.size(); ++i) {
+        if (i == index) {
+            a.status = b.choices(order[i], a.resumed, a.choices, st, a.copies);
+            if (a.status != Status::complete) return a;
+            b.scratch(a.resumed, a.copies, [&](Blf& trial, Layout& copy) {
+                if (cancelAfterCopy) *cancelAfterCopy = true;
+                if (dl.expired()) return;
+                trial.apply(a.choices.other.kind < 0 ? a.choices.greedy : a.choices.other, copy, st);
+                for (size_t j = i + 1; j < order.size() && j <= i + 3; ++j)
+                    if (!trial.place(order[j], copy.items, st)) break;
+                a.isolated = trial.separateFrom(b) && copy.items.size() > a.resumed.items.size();
+            });
+            if (dl.expired()) { a.status = Status::cancelled; return a; }
+            b.apply(a.choices.greedy, a.resumed, st);
+        } else if (!b.place(order[i], a.resumed.items, st)) {
+            a.status = dl.expired() ? Status::cancelled : Status::exhausted;
+            return a;
+        }
+    }
+    a.resumed.length = b.length();
+    assignSets(pr, a.resumed.items);
+    a.status = dl.expired() ? Status::cancelled : Status::complete;
+    return a;
+}
+}  // namespace l0
+#else
 
 double usedLength(const io::Problem& pr, const std::vector<validate::Placement>& items) {
     double l = 0.0;
@@ -344,5 +658,6 @@ std::optional<Layout> blf(const io::Problem& pr, NfpCache& cache, int N, const B
     assignSets(pr, out.items);
     return out;
 }
+#endif
 
 }  // namespace place
