@@ -9,6 +9,12 @@
 - `docs/results.md` — benchmark results (task 8)
 - `docs/img/` — example layout SVGs rendered by `tools/viz.py` for `docs/results.md`
 - `docs/proposal/S1.md` — draft of the registration proposal (task 9)
+- `docs/proposal/S1_vi.md` — final Vietnamese proposal (form S1: A, B1–B6), replaces S1.md; numbers traced in hidden `src:` comments
+- `docs/proposal/S1_en.md` — English version of `S1_vi.md` (same sections, tables, figures from `img/en/`, references [1]–[30]); hidden `src:` comments kept verbatim
+- `docs/proposal/S1_vi.docx`, `docs/proposal/S1_en.docx` — Word proposals built on the official form (Mẫu S1 only, guidance removed, A2 filled, B1–B6 from the Markdown); `S1_vi.pdf`, `S1_en.pdf` — Word PDF exports for review (all four written by `tools/proposal/build_docx.py`)
+- `docs/proposal/figures.md` — proposal figures: captions in Vietnamese and English, data sources, key numbers, selection rules (written by `tools/proposal/make_figures.py`)
+- `docs/proposal/img/` — proposal figures: `vi/figNN_<name>.png` and `en/figNN_<name>.png` (300 dpi, same figures in Vietnamese and English) and the shared `fig06_min_gap.csv` (cache of exact minimum gaps per output)
+- `docs/proposal/research_notes.md` — sourced notes for S1: proposal structure per section, industry/Vietnam facts, recent nesting literature, novelty gaps
 - `docs/AI_USAGE.md` — AI tool usage declaration log
 - `docs/REFERENCES.md` — references (papers, code) with verified DOI/arXiv links, grouped by solver phase
 - `design/DESIGN.md` — Vercel Geist design tokens + guidelines (third-party, light theme); source of truth for UI
@@ -18,7 +24,7 @@
 - `scripts/` — build and helper scripts
 - `scripts/build.ps1` — configure + build Release (Ninja, CLion MinGW) into `build/`
 - `CMakeLists.txt` — targets `nest`, `nest_tests`, static lib `clipper2`; binaries + `libwinpthread-1.dll` to `build/`
-- `solver/src/main.cpp` — CLI entry: phase 1 portfolio → validated publish → phase 2 `opt::improve` (strict validate before each write), watchdog, summary line
+- `solver/src/main.cpp` — CLI entry: phase 1 portfolio → validated publish → phase 2 `opt::improve` (strict validate before each write), watchdog, summary line; opt-in `--dump-shapes <file>` writes each type's orig / colShape / nfpShape and exits
 - `solver/src/geom/` — vec, polygon ops (area, centroid, distance, point-in-polygon), safe miter offset + outward simplification with optional vertex cap (`offset`), inscribed poles
 - `solver/src/geom/fit` — rotated-bbox extent, `fitSlack`, `scanFit` (fallback angle for a piece that fits the sheet at no policy angle; Lipschitz proof that it fits at no angle), ALGO §14.14
 - `solver/src/collide/` — placed `Shape`, `collide()` (AABB → poles → filtered edges → containment), pole-based `overlapProxy` (phase-2 hot loop), uniform `Grid` (not thread-safe)
@@ -45,6 +51,8 @@
 - `tools/tests/test_gen_instances.py` — generator validity (simple, CCW, ≤ 6 decimals, limits), determinism per seed, nest.exe + checker smoke on a circle+concave instance
 - `tools/esicup_convert.py` — converts the public ESICUP / sparrow strip-packing instances (`data/external/esicup/`) to contest inputs in `data/external/esicup_contest/` (scale to W = 1500, L = 6000, one set = full demand, `_L2`/`_L3` variants when < 1 set fits at 80 %, skips duplicates and no-fit instances); held-out benchmark only
 - `tools/tests/test_esicup_convert.py` — converter tests: checker loader parses the output, empty layout valid, `_L2` variant, duplicate / no-fit skips, determinism
+- `tools/proposal/make_figures.py` — proposal figures fig01–fig10 from bench runs, inputs, `nest --dump-shapes`, research CSVs and git log (`--run`, `--run-p1`, `--out`, `--lang vi|en|all`; all text from one string table, English figures checked for leftover Vietnamese); picks example files by rule
+- `tools/proposal/build_docx.py` — builds `docs/proposal/S1_{vi,en}.docx` + PDF from `S1_{vi,en}.md` on the official form `01 - Hồ sơ đăng ký IT Hackathon.doc` (opened read-only via Word COM; needs Windows + Word, pywin32, python-docx)
 - `tools/viz.py` — layout → SVG (y flipped, colour per set, violations in red), `--html` demo page
 - `tools/tests/test_bench_viz.py` — tests for bench/viz (fake solver, timeout, compare incl. WA deltas and old-CSV compatibility)
 - `docs/UI.md` — test bench UI spec: runner, API, page design
