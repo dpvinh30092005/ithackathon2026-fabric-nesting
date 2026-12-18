@@ -14,6 +14,7 @@
 - `docs/proposal/S1_vi.docx`, `docs/proposal/S1_en.docx` — Word proposals built on the official form (Mẫu S1 only, guidance removed, A2 filled, B1–B6 from the Markdown); `S1_vi.pdf`, `S1_en.pdf` — Word PDF exports for review (all four written by `tools/proposal/build_docx.py`)
 - `docs/proposal/figures.md` — proposal figures: captions in Vietnamese and English, data sources, key numbers, selection rules (written by `tools/proposal/make_figures.py`)
 - `docs/proposal/img/` — proposal figures: `vi/figNN_<name>.png` and `en/figNN_<name>.png` (300 dpi, same figures in Vietnamese and English) and the shared `fig06_min_gap.csv` (cache of exact minimum gaps per output)
+- `docs/proposal/style_guide.md` — writing rules for the S1 proposal (impersonal academic Vietnamese, Proposition/Proof form, hedging, terminology), with the sources consulted
 - `docs/proposal/research_notes.md` — sourced notes for S1: proposal structure per section, industry/Vietnam facts, recent nesting literature, novelty gaps
 - `docs/AI_USAGE.md` — AI tool usage declaration log
 - `docs/REFERENCES.md` — references (papers, code) with verified DOI/arXiv links, grouped by solver phase

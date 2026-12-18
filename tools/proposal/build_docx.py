@@ -28,6 +28,10 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
+# Windows consoles default to cp1252; the build prints Vietnamese subscript matches.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 import docx
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
