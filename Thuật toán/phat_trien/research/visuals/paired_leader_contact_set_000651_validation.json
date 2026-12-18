@@ -1,0 +1,27 @@
+{
+  "file": "set_000651.json",
+  "split": "holdout",
+  "leader": {
+    "valid": true,
+    "n": 13,
+    "WA": 3475477.320757501,
+    "utilization": 0.7425572354994444,
+    "errors": []
+  },
+  "contact": {
+    "valid": true,
+    "n": 14,
+    "WA": 2704360.1915850025,
+    "utilization": 0.7996770228455554,
+    "errors": []
+  },
+  "WA_saved_mm2": 771117.1291724984,
+  "WA_saved_pct": 22.18737335924922,
+  "time_budget_s": 20,
+  "threads_per_solver": 1,
+  "seed": 1,
+  "leader_binary_sha256": "666a308e89edef55533afcac7718e7ff6fc4e2edf8eb6b732b7f5ed172d76f07",
+  "contact_binary_sha256": "295c2f59ea9b1b81db0196f49cd4611bc30497a2cb26952389b7ad80cf1b19e7",
+  "leader_source": "Frozen original leader binary; paired run, not a leader-supplied layout file",
+  "input_hash": "c08ff91f71cbc5ea790d47a31f731b9894da78e46ff4572b53fb0ee309204108"
+}

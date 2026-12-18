@@ -1,0 +1,23 @@
+{
+  "group": "train",
+  "config": "large50",
+  "file": "set_000915.json",
+  "evidence": "Tuning fallback",
+  "reference_path": "D:\\Hackathon\\Thuật toán\\phat_trien\\runs\\largefirst_20261213\\train\\contact\\out\\set_000915.json",
+  "candidate_path": "D:\\Hackathon\\Thuật toán\\phat_trien\\runs\\largefirst_20261213\\train\\large50\\out\\set_000915.json",
+  "reference": {
+    "valid": true,
+    "n": 8,
+    "WA": 2465064.4783559954,
+    "utilization": 0.7261039468493339,
+    "errors": []
+  },
+  "candidate": {
+    "valid": true,
+    "n": 9,
+    "WA": 1648197.538150495,
+    "utilization": 0.8168669402055005,
+    "errors": []
+  },
+  "WA_saved": 816866.9402055005
+}

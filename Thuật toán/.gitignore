@@ -1,0 +1,2 @@
+# Local test cache may be readable only by the account that created it.
+.pytest_cache/

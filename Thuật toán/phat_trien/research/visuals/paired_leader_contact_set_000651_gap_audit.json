@@ -1,0 +1,65 @@
+{
+  "file": "set_000651.json",
+  "fabric_mm": [
+    9000,
+    1500
+  ],
+  "required_minimum_gap_mm": 1.0,
+  "maximum_gap_is_not_constrained": true,
+  "layouts": {
+    "leader": {
+      "checker_valid": true,
+      "complete_sets": 13,
+      "pieces": 494,
+      "all_pairs_measured": 121771,
+      "minimum_gap_mm": 1.0056487660209128,
+      "minimum_gap_pair": [
+        {
+          "placement_index_zero_based": 266,
+          "set_id": 2,
+          "piece_id": "piece13"
+        },
+        {
+          "placement_index_zero_based": 270,
+          "set_id": 3,
+          "piece_id": "piece13"
+        }
+      ],
+      "violations_below_1_minus_1e6_mm": 0,
+      "violations_below_1mm": 0,
+      "pieces_with_nearest_neighbour_beyond_2mm": 0,
+      "largest_nearest_neighbour_gap_mm": 1.85677749323383,
+      "maximum_vertex_rigid_fit_deviation_mm": 5.4572642620801115e-12,
+      "method": "all pairs, original rigid fitted shapes as checker; analytic circles; double-precision millimetres",
+      "source": "D:\\Hackathon\\leader_contact_20261214\\runs_paired\\holdout\\leader\\out\\set_000651.json",
+      "source_sha256": "1ed0ffa4d15c84272f96d40444937750a7029e3dcec4d011fbcefee4a96eba1b"
+    },
+    "contact": {
+      "checker_valid": true,
+      "complete_sets": 14,
+      "pieces": 532,
+      "all_pairs_measured": 141246,
+      "minimum_gap_mm": 1.003307599751225,
+      "minimum_gap_pair": [
+        {
+          "placement_index_zero_based": 282,
+          "set_id": 11,
+          "piece_id": "piece14"
+        },
+        {
+          "placement_index_zero_based": 292,
+          "set_id": 14,
+          "piece_id": "piece14"
+        }
+      ],
+      "violations_below_1_minus_1e6_mm": 0,
+      "violations_below_1mm": 0,
+      "pieces_with_nearest_neighbour_beyond_2mm": 25,
+      "largest_nearest_neighbour_gap_mm": 21.4565998999999,
+      "maximum_vertex_rigid_fit_deviation_mm": 5.458152320060346e-12,
+      "method": "all pairs, original rigid fitted shapes as checker; analytic circles; double-precision millimetres",
+      "source": "D:\\Hackathon\\leader_contact_20261214\\runs_paired\\holdout\\contact\\out\\set_000651.json",
+      "source_sha256": "807d3666433d483d8e4c1a6a2316c78962143684f0499bf024846939dbb8a385"
+    }
+  }
+}

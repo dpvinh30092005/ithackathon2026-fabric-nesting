@@ -1,0 +1,23 @@
+{
+  "group": "holdout",
+  "config": "large50",
+  "file": "set_000873.json",
+  "evidence": "Holdout",
+  "reference_path": "D:\\Hackathon\\Thuật toán\\phat_trien\\runs\\largefirst_20261213\\holdout\\contact\\out\\set_000873.json",
+  "candidate_path": "D:\\Hackathon\\Thuật toán\\phat_trien\\runs\\largefirst_20261213\\holdout\\large50\\out\\set_000873.json",
+  "reference": {
+    "valid": true,
+    "n": 7,
+    "WA": 2877793.818209002,
+    "utilization": 0.6802451313101109,
+    "errors": []
+  },
+  "candidate": {
+    "valid": true,
+    "n": 8,
+    "WA": 2003192.9350960022,
+    "utilization": 0.7774230072115553,
+    "errors": []
+  },
+  "WA_saved": 874600.8831129996
+}

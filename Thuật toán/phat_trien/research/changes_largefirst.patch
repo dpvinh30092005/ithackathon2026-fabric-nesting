@@ -1,0 +1,3315 @@
+--- a/solver/src/main.cpp
++++ b/solver/src/main.cpp
+@@ -1,8 +1,10 @@
+ // nest <input.json> <output.json> [--time S=60] [--seed K=1] [--threads T=hw] [--phase1-only]
+-//      [--iters N] [--free-rot 0|1] [--stall S=0]
++//      [--iters N] [--free-rot 0|1] [--stall S=0] [--order-jitter J=0] [--variants N=16]
++//      [--resume]  (offline experiments only; validates the existing output before reuse)
+ // nest --validate <input.json> <layout.json>
+ //
+-// Solve mode (docs/ALGO.md §3, §4, §5, §6): writes the empty layout at once, then runs phase 1
++// Solve mode (docs/ALGO.md §3, §4, §5, §6): validates input, writes the empty layout (or keeps a
++// validated incumbent with --resume), then runs phase 1
+ // (NFP bottom-left-fill portfolio), validates the best layout with validate::check (dropping
+ // violating sets on failure, logged as VALIDATOR BUG) and replaces the output file atomically
+ // (temp file + rename). Phase 2 (strip-shrink + GLS workers, skipped with --phase1-only) then
+@@ -31,6 +33,14 @@
+ #include <string>
+ #include <thread>
+ 
++#ifdef _WIN32
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <shellapi.h>
++#endif
++
+ #include <nlohmann/json.hpp>
+ 
+ #include "io/layout.hpp"
+@@ -54,7 +64,8 @@
+ 
+ void usage() {
+     std::cerr << "usage: nest <input.json> <output.json> [--time S] [--seed K] [--threads T] [--phase1-only]\n"
+-                 "                 [--iters N] [--free-rot 0|1] [--stall S]\n"
++                 "                 [--iters N] [--free-rot 0|1] [--stall S] [--order-jitter J] [--variants N] [--resume]\n"
++                 "                 [--large-first R] [--large-batch N]\n"
+                  "       nest --validate <input.json> <layout.json>\n";
+     std::exit(1);
+ }
+@@ -115,20 +126,23 @@
+     void writeLocked(const std::string& text) {
+         const std::string tmp = path + ".tmp";
+         {
+-            std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
++            std::ofstream f(std::filesystem::u8path(tmp), std::ios::binary | std::ios::trunc);
+             if (!f) throw io::InputError("cannot open output " + tmp);
+             f << text;
+             f.close();
+             if (!f) throw io::InputError("write failed: " + tmp);
+         }
+         std::error_code ec;
++#ifdef _WIN32
++        // std::filesystem::rename cannot replace an existing destination on Windows.
++        // Replace the completed file without ever truncating the incumbent.
++        if (!MoveFileExW(std::filesystem::u8path(tmp).c_str(), std::filesystem::u8path(path).c_str(),
++                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
++            throw io::InputError("cannot replace output " + path + ": Windows error " + std::to_string(GetLastError()));
++#else
+         std::filesystem::rename(tmp, path, ec);
+-        if (ec) {   // fall back to a direct write
+-            std::ofstream f(path, std::ios::binary | std::ios::trunc);
+-            if (!f) throw io::InputError("cannot open output " + path);
+-            f << text;
+-            std::filesystem::remove(tmp, ec);
+-        }
++        if (ec) throw io::InputError("cannot replace output " + path + ": " + ec.message());
++#endif
+     }
+ 
+     void summaryLocked(const char* extra) const {
+@@ -214,6 +228,26 @@
+ }  // namespace
+ 
+ int main(int argc, char** argv) {
++#ifdef _WIN32
++    // Read the native wide command line before the ANSI CRT can lose Vietnamese path characters.
++    int wideArgc = 0;
++    LPWSTR* wideArgv = CommandLineToArgvW(GetCommandLineW(), &wideArgc);
++    if (!wideArgv) fail("cannot read Unicode command line");
++    std::vector<std::string> utf8Args;
++    utf8Args.reserve(wideArgc);
++    for (int i = 0; i < wideArgc; ++i) {
++        const int n = WideCharToMultiByte(CP_UTF8, 0, wideArgv[i], -1, nullptr, 0, nullptr, nullptr);
++        std::string arg(n, '\0');
++        WideCharToMultiByte(CP_UTF8, 0, wideArgv[i], -1, arg.data(), n, nullptr, nullptr);
++        arg.pop_back();
++        utf8Args.push_back(std::move(arg));
++    }
++    LocalFree(wideArgv);
++    std::vector<char*> utf8Argv;
++    for (auto& arg : utf8Args) utf8Argv.push_back(arg.data());
++    argc = wideArgc;
++    argv = utf8Argv.data();
++#endif
+     const Clock::time_point t0 = Clock::now();
+     std::string inPath, outPath;
+     double timeLimit = 60.0;
+@@ -222,7 +256,11 @@
+     long long iters = 0;
+     int freeRot = 0;
+     double stall = 0.0;
+-    bool validateMode = false, phase1Only = false;
++    double orderJitter = 0.0;
++    int numVariants = place::kNumVariants;
++    double largeFirstRatio = 0.0;
++    int largeBatch = 1;
++    bool validateMode = false, phase1Only = false, resume = false;
+     opt::Params p2params;
+     for (int i = 1; i < argc; ++i) {
+         std::string a = argv[i];
+@@ -237,11 +275,16 @@
+             else if (a == "--iters") iters = std::stoll(next());
+             else if (a == "--free-rot") freeRot = std::stoi(next());
+             else if (a == "--stall") stall = std::stod(next());
++            else if (a == "--order-jitter") orderJitter = std::stod(next());
++            else if (a == "--variants") numVariants = std::stoi(next());
++            else if (a == "--large-first") largeFirstRatio = std::stod(next());
++            else if (a == "--large-batch") largeBatch = std::stoi(next());
+             else if (a == "--param") {   // tuning: opt::Params field, e.g. --param nMaxExplore=50
+                 const std::string kv = next();
+                 if (!opt::setParam(p2params, kv)) fail("bad --param " + kv);
+             }
+             else if (a == "--phase1-only") phase1Only = true;
++            else if (a == "--resume") resume = true;
+             else if (a == "--validate") validateMode = true;
+             else if (!a.empty() && a[0] == '-') fail("unknown option " + a);
+             else if (inPath.empty()) inPath = a;
+@@ -253,7 +296,16 @@
+     }
+     if (inPath.empty() || outPath.empty()) usage();
+     if (validateMode) return runValidate(inPath, outPath);
+-    if (!(timeLimit > 0)) fail("--time must be positive");
++    if (!(timeLimit > 0) || !std::isfinite(timeLimit)) fail("--time must be finite and positive");
++    if (!(orderJitter >= 0 && orderJitter <= 3)) fail("--order-jitter must be in [0, 3]");
++    if (numVariants < 1 || numVariants > 256) fail("--variants must be in [1, 256]");
++    if (!(largeFirstRatio >= 0 && largeFirstRatio <= 1)) fail("--large-first must be in [0, 1]");
++    if (largeBatch < 1 || largeBatch > 40) fail("--large-batch must be in [1, 40]");
++    std::error_code pathError;
++    if (std::filesystem::equivalent(std::filesystem::u8path(inPath), std::filesystem::u8path(outPath), pathError) ||
++        std::filesystem::absolute(std::filesystem::u8path(inPath)).lexically_normal() ==
++        std::filesystem::absolute(std::filesystem::u8path(outPath)).lexically_normal())
++        fail("input and output paths must differ");
+     if (threads <= 0) threads = static_cast<int>(std::thread::hardware_concurrency());
+     threads = std::max(1, std::min(threads, 16));
+ 
+@@ -266,10 +318,29 @@
+     Output out;
+     out.path = outPath;
+     out.t0 = t0;
+-    // The empty layout is valid (n = 0): put it on disk before anything can go wrong.
++    io::Problem pr;
++    std::vector<validate::Placement> incumbent;
++    // A previous output is an incumbent only after checking it against this input.
++    // Its coordinates are never looked up by input filename or hash.
+     try {
++        pr = io::readProblem(inPath, false);
++        if (resume && std::filesystem::exists(std::filesystem::u8path(outPath))) {
++            try {
++                const io::LayoutRead old = io::parseLayout(pr, io::readFile(outPath));
++                const validate::Report rep = validate::check(pr, old.placements);
++                if (old.errors.empty() && rep.ok) {
++                    incumbent = old.placements;
++                    out.n = rep.sets;
++                    std::fprintf(stderr, "nest: retained validated incumbent n=%d\n", out.n);
++                } else {
++                    std::fprintf(stderr, "nest: previous output is invalid for this input; starting fresh\n");
++                }
++            } catch (const std::exception& e) {
++                std::fprintf(stderr, "nest: cannot reuse previous output: %s\n", e.what());
++            }
++        }
+         std::lock_guard<std::mutex> lk(out.m);
+-        out.writeLocked(io::layoutJson(io::Problem{}, {}));
++        if (out.n == 0) out.writeLocked(io::layoutJson(pr, {}));
+     } catch (const io::InputError& e) {
+         fail(e.what());
+     }
+@@ -296,7 +367,6 @@
+     };
+ 
+     int rc = 0;
+-    io::Problem pr;
+     try {
+         pr = io::readProblem(inPath);
+         {
+@@ -314,7 +384,8 @@
+         place::NfpCache cache(kinds);
+         const place::Deadline p1 = place::Deadline::at(t0 + secs(phase1Cap));
+         const auto tp = Clock::now();
+-        place::PortfolioResult res = place::runPortfolio(pr, cache, threads, static_cast<uint64_t>(seed), p1);
++        place::PortfolioResult res = place::runPortfolio(pr, cache, threads, static_cast<uint64_t>(seed), p1,
++                                                       numVariants, orderJitter, largeFirstRatio, largeBatch);
+         const double p1s = std::chrono::duration<double>(Clock::now() - tp).count();
+ 
+         int ran = 0, cut = 0;
+@@ -339,6 +410,12 @@
+                      res.stats.regions ? double(res.stats.clipVertices) / res.stats.regions : 0.0);
+         std::fprintf(stderr, "nest: scratch regions %lld (%.3f s)\n", res.stats.scratchRegions, res.stats.scratchSeconds);
+         if (res.n > 0) publish(out, pr, res.best.items, res.n, res.bestVariant);
++        if (out.n > res.n) {
++            res.n = out.n;
++            res.best.items = incumbent;
++            res.best.length = place::usedLength(pr, incumbent);
++            res.bestVariant = -1;
++        }
+ 
+         // Phase 2 (ALGO §5): from the validated phase-1 layout (the floor), never below it.
+         int p1n;
+@@ -349,6 +426,8 @@
+         if (!phase1Only && p1n == res.n && res.n < pr.ubGap) {
+             opt::ImproveConfig ic;
+             ic.params = p2params;
++            ic.largeFirstRatio = largeFirstRatio;
++            ic.largeBatch = largeBatch;
+             if (freeRot) ic.params.freeRot = true;
+             ic.threads = threads;
+             ic.seed = static_cast<uint64_t>(seed);
+@@ -378,6 +457,7 @@
+                 if (it != o.res.strips.end() && (next0 < 0 || it->second.length < next0)) next0 = it->second.length;
+             }
+             len += std::snprintf(buf + len, sizeof buf - len, " next0=%.1f", next0);
++            len += std::snprintf(buf + len, sizeof buf - len, " p2_restarts=%lld", r2.restarts);
+             for (double S : {10.0, 15.0, 20.0}) {
+                 const auto f = stallFire(r2, res.n, S);
+                 len += std::snprintf(buf + len, sizeof buf - len, " stall%.0f=%.3f stall%.0f_n=%d", S, f.first, S, f.second);
+--- a/solver/src/io/layout.cpp
++++ b/solver/src/io/layout.cpp
+@@ -4,6 +4,7 @@
+ #include <climits>
+ #include <cstdio>
+ #include <fstream>
++#include <filesystem>
+ 
+ #include <nlohmann/json.hpp>
+ 
+@@ -36,7 +37,7 @@
+ }
+ 
+ void writeLayout(const std::string& path, const Problem& pr, const std::vector<validate::Placement>& pls) {
+-    std::ofstream out(path, std::ios::binary);
++    std::ofstream out(std::filesystem::u8path(path), std::ios::binary);
+     if (!out) throw InputError("cannot open output " + path);
+     out << layoutJson(pr, pls);
+     if (!out) throw InputError("write failed: " + path);
+--- a/solver/src/io/problem.cpp
++++ b/solver/src/io/problem.cpp
+@@ -4,6 +4,7 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <fstream>
++#include <filesystem>
+ #include <sstream>
+ 
+ #include <nlohmann/json.hpp>
+@@ -58,7 +59,7 @@
+ }
+ 
+ std::string readFile(const std::string& path) {
+-    std::ifstream in(path, std::ios::binary);
++    std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+     if (!in) bad("cannot open input " + path);
+     std::ostringstream ss;
+     ss << in.rdbuf();
+--- a/solver/src/opt/explore.cpp
++++ b/solver/src/opt/explore.cpp
+@@ -70,6 +70,8 @@
+     std::vector<Pose> bestFeas;
+     s.poses(bestFeas);
+     double lbest = s.usedLength();
++    double restartLength = lbest;
++    auto lastImprove = Clock::now();
+     if (hooks.onFeasible) hooks.onFeasible(s, lbest);
+     double r = P.r0;
+     int fails = 0;
+@@ -81,6 +83,10 @@
+             return s.placements();
+         }
+         if (ctl.stop()) return std::nullopt;
++        if (P.restartSeconds > 0 && since(lastImprove) >= P.restartSeconds) {
++            ++S.restarts;
++            return std::nullopt;
++        }
+         if (hooks.adopt) {
+             // share mode: switch to a clearly shorter feasible layout found by another worker
+             std::vector<validate::Placement> lay;
+@@ -92,6 +98,8 @@
+                 if (s.pairCount() == 0) {
+                     s.poses(bestFeas);
+                     lbest = s.usedLength();
++                    restartLength = lbest;
++                    lastImprove = Clock::now();
+                     r = P.r0;
+                     fails = 0;
+                     contFails = 0;
+@@ -121,7 +129,10 @@
+         const int nMax = ltry <= L ? P.nMaxFinal : P.nMaxExplore;
+         const long long it0 = S.sep.iters, mv0 = S.sep.moves, ev0 = s.evals;
+         const auto tc = Clock::now();
+-        const SepResult res = srch.separate(nMax, ctl, &S.sep);
++        Control attemptCtl = ctl;
++        if (P.restartSeconds > 0)
++            attemptCtl.dl = ctl.dl.within(std::max(0.0, P.restartSeconds - since(lastImprove)));
++        const SepResult res = srch.separate(nMax, attemptCtl, &S.sep);
+         if (hooks.debug >= 0)
+             std::fprintf(stderr, "dbg w%d sep ltry=%.1f (lbest %.1f r=%.4f cont=%d) -> %s in %.3f s, %lld iters, %lld moves, %lld evals, pairs=%lld z=%.4g\n",
+                          hooks.debug, ltry, lbest, r, contFails,
+@@ -131,6 +142,10 @@
+         if (res == SepResult::Feasible) {
+             s.poses(bestFeas);
+             lbest = s.usedLength();
++            if (lbest < restartLength * (1.0 - kProgressFrac)) {
++                restartLength = lbest;
++                lastImprove = Clock::now();
++            }
+             r = std::min(P.rMax, 1.5 * r);
+             fails = 0;
+             contFails = 0;
+@@ -247,7 +262,14 @@
+     auto worker = [&](int k) {
+         const auto tw = Clock::now();
+         WorkerStats& W = ws[k];
+-        State st(pr, sh.incPolicy);
++        State st(pr, sh.incPolicy, &cache);
++        Params workerParams = cfg.params;
++        if (workerParams.diverseWorkers) {
++            if (k % 2) workerParams.shareTol = 0.0;
++            if (k % 4 == 1) workerParams.shrinkMode = 1;
++            if (k % 4 == 2) { workerParams.focusFrac = 0.2; workerParams.cdStep0 = 0.04; }
++            if (k % 4 == 3) { workerParams.failMode = 0; workerParams.r0 = 0.004; }
++        }
+         long long itersLeft = cfg.iters;
+         int lastN = -1, attempt = 0;   // a repeated N (validator rejection) gets a fresh seed
+         try {
+@@ -260,12 +282,14 @@
+                 std::vector<validate::Placement> start;
+                 int policy = 0;
+                 int v = k % place::kNumVariants;
++                if (workerParams.restartSeconds > 0 && !p1.variants.empty())
++                    v = (k + attempt * T) % static_cast<int>(p1.variants.size());
+                 bool fromStrip = false;
+                 if (cfg.params.startSort && N == n0 + 1) {
+                     // phase-1 strips of n0 + 1 sets, shortest first; worker k takes rank k (or k mod startTop)
+                     const int m = static_cast<int>(ranked.size());
+                     const int S = cfg.params.startTop > 0 ? std::min(m, cfg.params.startTop) : m;
+-                    if (S > 0 && (cfg.params.startTop > 0 || k < m)) v = ranked[k % S];
++                    if (S > 0 && (cfg.params.startTop > 0 || k < m)) v = ranked[(k + attempt * T) % S];
+                     else v = -1;
+                 }
+                 if (N == n0 + 1 && v >= 0 && v < static_cast<int>(p1.variants.size())) {
+@@ -287,6 +311,8 @@
+                     }
+                     F.length = place::usedLength(pr, F.items);
+                     place::BlfConfig bc = place::variantConfig(k % place::kNumVariants, cfg.seed);
++                    bc.largeFirstRatio = cfg.largeFirstRatio;
++                    bc.largeBatch = cfg.largeBatch;
+                     bc.policy = policy;
+                     bc.seed = k == 0 ? 0 : mixSeed(cfg.seed, static_cast<uint64_t>(k), static_cast<uint64_t>(N));
+                     const double x0 = cfg.params.appendBack < 0 ? (F.items.empty() ? 0.0 : F.length + 1.002)
+@@ -324,12 +350,12 @@
+                         sh.bestLen = len;
+                     }
+                 };
+-                if (cfg.params.shareTol > 0)
++                if (workerParams.shareTol > 0)
+                     ctl.preempt = [&]() {
+                         std::lock_guard<std::mutex> lk(sh.m);
+                         return sh.shareN == N && sh.bestLen < myBest * (1.0 - cfg.params.shareTol);
+                     };
+-                if (cfg.params.shareTol > 0)
++                if (workerParams.shareTol > 0)
+                     hooks.adopt = [&](std::vector<validate::Placement>& lay, int& pol, double& len) {
+                         std::lock_guard<std::mutex> lk(sh.m);
+                         if (sh.shareN != N || !(sh.bestLen < len * (1.0 - cfg.params.shareTol))) return false;
+@@ -339,7 +365,7 @@
+                         myBest = len;
+                         return true;
+                     };
+-                std::optional<std::vector<validate::Placement>> lay = explore(st, start, cfg.params, rng, ctl, hooks, &W.ex);
++                std::optional<std::vector<validate::Placement>> lay = explore(st, start, workerParams, rng, ctl, hooks, &W.ex);
+                 W.evals = st.evals;
+                 if (!lay) {
+                     if (cfg.iters > 0 && itersLeft <= 0) break;
+@@ -391,6 +417,7 @@
+         out.sepCalls += w.ex.sep.calls;
+         out.sepFeasible += w.ex.sep.feasible;
+         out.disrupts += w.ex.disrupts;
++        out.restarts += w.ex.restarts;
+         out.workerSeconds += w.seconds;
+     }
+     out.gains = sh.gains;
+--- a/solver/src/opt/explore.hpp
++++ b/solver/src/opt/explore.hpp
+@@ -22,6 +22,7 @@
+ struct ExploreStats {
+     SepStats sep;
+     long long shrinkOk = 0, shrinkFail = 0, disrupts = 0, disruptOk = 0, adopted = 0;
++    long long restarts = 0;
+ };
+ 
+ struct ExploreHooks {
+@@ -44,6 +45,8 @@
+     Params params;
+     int threads = 1;
+     uint64_t seed = 1;
++    double largeFirstRatio = 0.0;
++    int largeBatch = 1;
+     place::Deadline dl;
+     long long iters = 0;      // GLS iteration budget per worker (0: unlimited); for reproducible tests
+     double stall = 0.0;       // stop when the best strip length has not improved by >= 0.05 % for this long (0: off)
+@@ -58,6 +61,7 @@
+     int n = 0;                       // sets of the last layout phase 2 published (portfolio n if none)
+     int workers = 0;
+     long long evals = 0, iters = 0, moves = 0, sepCalls = 0, sepFeasible = 0, disrupts = 0;
++    long long restarts = 0;
+     double workerSeconds = 0.0;      // summed over workers
+     double tStart = 0.0, tEnd = 0.0; // seconds since t0
+     std::vector<std::pair<double, int>> gains;   // (seconds since t0, N) for every published N
+--- a/solver/src/opt/gls.cpp
++++ b/solver/src/opt/gls.cpp
+@@ -4,12 +4,89 @@
+ #include <cmath>
+ #include <limits>
+ 
++#include "place/nfp.hpp"
++
+ namespace opt {
+ 
+ namespace {
+ constexpr double kInf = std::numeric_limits<double>::infinity();
+ constexpr double kDeg = M_PI / 180.0;
++
++// Project p to the part of segment [a,b] inside the moving piece's inner-fit rectangle.
++bool projectClipped(geom::Vec2 a, geom::Vec2 b, geom::Vec2 p, const geom::AABB& box, geom::Vec2& q) {
++    const geom::Vec2 d = b - a;
++    double lo = 0.0, hi = 1.0;
++    const double origin[2] = {a.x, a.y}, delta[2] = {d.x, d.y};
++    const double lower[2] = {box.x0, box.y0}, upper[2] = {box.x1, box.y1};
++    for (int axis = 0; axis < 2; ++axis) {
++        if (std::fabs(delta[axis]) < 1e-12) {
++            if (origin[axis] < lower[axis] || origin[axis] > upper[axis]) return false;
++        } else {
++            double t0 = (lower[axis] - origin[axis]) / delta[axis];
++            double t1 = (upper[axis] - origin[axis]) / delta[axis];
++            if (t0 > t1) std::swap(t0, t1);
++            lo = std::max(lo, t0);
++            hi = std::min(hi, t1);
++            if (lo > hi) return false;
++        }
++    }
++    const double d2 = geom::norm2(d);
++    const double t = d2 > 0 ? std::clamp(geom::dot(p - a, d) / d2, lo, hi) : lo;
++    q = a + d * t;
++    return true;
++}
+ }  // namespace
++
++bool Searcher::sampleContacts(int i, double diam) {
++    place::NfpCache* cache = s_.nfpCache();
++    if (!cache || P_.contactSamples <= 0) return false;
++    const auto& kinds = cache->kinds();
++    const Item& item = s_.item(i);
++    s_.collidingNeighbours(i, contacts_);
++    // Only local obstacles are relevant; avoid a quadratic expansion on a badly overlapped start.
++    const int neighbours = std::min(4, static_cast<int>(contacts_.size()));
++    const auto& angles = s_.angles(item.rs.type);
++    for (int angle = -1; angle < static_cast<int>(angles.size()); ++angle) {
++        const RotShape& rs = angle < 0 ? item.rs : angles[angle];
++        if (angle >= 0 && rs.theta == item.rs.theta) continue;
++        const int moving = kinds.find(rs.type, rs.theta);
++        geom::AABB ifp;
++        if (moving < 0 || !s_.ifp(rs, ifp)) continue;
++        for (int n = 0; n < neighbours; ++n) {
++            const Item& other = s_.item(contacts_[n]);
++            const int fixed = kinds.find(other.rs.type, other.rs.theta);
++            if (fixed < 0) continue;
++            projections_.clear();
++            for (const auto& loop : cache->nfp(fixed, moving).loops) {
++                for (size_t edge = 0; edge < loop.size(); ++edge) {
++                    const auto& va = loop[edge];
++                    const auto& vb = loop[(edge + 1) % loop.size()];
++                    const geom::Vec2 a = other.p + geom::Vec2{va.x / place::kScale, va.y / place::kScale};
++                    const geom::Vec2 b = other.p + geom::Vec2{vb.x / place::kScale, vb.y / place::kScale};
++                    geom::Vec2 q;
++                    if (projectClipped(a, b, item.p, ifp, q))
++                        projections_.push_back({geom::norm2(q - item.p), q});
++                }
++            }
++            std::sort(projections_.begin(), projections_.end(), [](const auto& a, const auto& b) {
++                return a.first < b.first;
++            });
++            int offered = 0;
++            geom::Vec2 previous{1e300, 1e300};
++            for (const auto& candidate : projections_) {
++                if (geom::norm2(candidate.second - previous) < 1e-8) continue;
++                previous = candidate.second;
++                const geom::Vec2 q = s_.clampIfp(rs, candidate.second);
++                const double ub = worstTop();
++                const double value = s_.eval(i, rs, q, ub);
++                if (value < ub) offer({value, &rs, q}, diam);
++                if (!(value > 0.0)) return true;
++                if (++offered >= std::min(P_.contactSamples, 8)) break;
++            }
++        }
++    }
++    return false;
++}
+ 
+ double Searcher::worstTop() const {
+     const int cap = std::min(std::max(P_.nRefine, 1), 8);
+@@ -107,6 +184,7 @@
+     Cand cur{s_.eval(i, it.rs, it.p, kInf), &it.rs, it.p};
+     offer(cur, diam);
+     bool zero = !(cur.v > 0.0);
++    if (!zero && P_.contactSamples > 0) zero = sampleContacts(i, diam);
+     geom::AABB b;
+     for (int k = 0; k < P_.nDiv && !zero; ++k) {
+         const RotShape& rs = R[rng_.below(nr)];
+--- a/solver/src/opt/gls.hpp
++++ b/solver/src/opt/gls.hpp
+@@ -53,6 +53,7 @@
+     void offer(const Cand& c, double diam);
+     double worstTop() const;
+     void refine(int i, Cand& c);
++    bool sampleContacts(int i, double diam);
+ 
+     State& s_;
+     const Params& P_;
+@@ -63,6 +64,8 @@
+     int nextRot_ = 0;
+     std::vector<int> order_;
+     std::vector<Pose> best_;
++    std::vector<int> contacts_;
++    std::vector<std::pair<double, geom::Vec2>> projections_;
+ };
+ 
+ }  // namespace opt
+--- a/solver/src/opt/state.cpp
++++ b/solver/src/opt/state.cpp
+@@ -25,12 +25,12 @@
+     } catch (const std::exception&) {
+         return false;
+     }
+-    int* ints[] = {&P.nDiv, &P.nFoc, &P.nRefine, &P.cdMaxEval, &P.kMax, &P.nMaxExplore, &P.nMaxFinal, &P.shrinkMode, &P.failMode, &P.maxContFails, &P.startSort, &P.startTop, &P.maxSepIters};
+-    const char* inames[] = {"nDiv", "nFoc", "nRefine", "cdMaxEval", "kMax", "nMaxExplore", "nMaxFinal", "shrinkMode", "failMode", "maxContFails", "startSort", "startTop", "maxSepIters"};
++    int* ints[] = {&P.nDiv, &P.nFoc, &P.nRefine, &P.cdMaxEval, &P.kMax, &P.nMaxExplore, &P.nMaxFinal, &P.shrinkMode, &P.failMode, &P.maxContFails, &P.startSort, &P.startTop, &P.maxSepIters, &P.diverseWorkers, &P.contactSamples};
++    const char* inames[] = {"nDiv", "nFoc", "nRefine", "cdMaxEval", "kMax", "nMaxExplore", "nMaxFinal", "shrinkMode", "failMode", "maxContFails", "startSort", "startTop", "maxSepIters", "diverseWorkers", "contactSamples"};
+     for (size_t i = 0; i < sizeof ints / sizeof ints[0]; ++i)
+         if (k == inames[i]) { *ints[i] = static_cast<int>(x); return true; }
+-    double* dbl[] = {&P.mU, &P.mL, &P.mD, &P.eps, &P.r0, &P.rMin, &P.rMax, &P.focusFrac, &P.cdStep0, &P.cdMinStep, &P.appendBack, &P.shareTol, &P.impFrac};
+-    const char* dnames[] = {"mU", "mL", "mD", "eps", "r0", "rMin", "rMax", "focusFrac", "cdStep0", "cdMinStep", "appendBack", "shareTol", "impFrac"};
++    double* dbl[] = {&P.mU, &P.mL, &P.mD, &P.eps, &P.r0, &P.rMin, &P.rMax, &P.focusFrac, &P.cdStep0, &P.cdMinStep, &P.appendBack, &P.shareTol, &P.impFrac, &P.restartSeconds};
++    const char* dnames[] = {"mU", "mL", "mD", "eps", "r0", "rMin", "rMax", "focusFrac", "cdStep0", "cdMinStep", "appendBack", "shareTol", "impFrac", "restartSeconds"};
+     for (size_t i = 0; i < sizeof dbl / sizeof dbl[0]; ++i)
+         if (k == dnames[i]) { *dbl[i] = x; return true; }
+     if (k == "freeRot") { P.freeRot = x != 0; return true; }
+@@ -68,7 +68,7 @@
+     }
+ }
+ 
+-State::State(const io::Problem& pr, int policy) : pr_(pr) {
++State::State(const io::Problem& pr, int policy, place::NfpCache* cache) : pr_(pr), cache_(cache) {
+     std::vector<double> d;
+     for (const auto& t : pr.types) d.push_back(t.col.diam);
+     std::sort(d.begin(), d.end());
+@@ -233,6 +233,11 @@
+         if (!coll_[i].empty()) out.push_back(i);
+ }
+ 
++void State::collidingNeighbours(int i, std::vector<int>& out) const {
++    out.clear();
++    for (const Pair& p : coll_[i]) out.push_back(p.j);
++}
++
+ double State::overlap() const {
+     double z = 0.0;
+     for (int i = 0; i < size(); ++i)
+--- a/solver/src/opt/state.hpp
++++ b/solver/src/opt/state.hpp
+@@ -14,6 +14,8 @@
+ #include "geom/vec.hpp"
+ #include "io/problem.hpp"
+ #include "validate/validate.hpp"
++
++namespace place { class NfpCache; }
+ 
+ namespace opt {
+ 
+@@ -40,6 +42,9 @@
+     int maxSepIters = 0;       // separate(): give up after this many GLS iterations (0: no cap)
+     double shareTol = 0.001;   // > 0: a worker whose best length exceeds the global best of the same N by more
+                                // than this fraction continues from the global best layout (0: independent workers)
++    int diverseWorkers = 0;    // 1: keep half the workers independent and use heterogeneous shrink/search moves
++    double restartSeconds = 0.0; // restart an explorer after this many seconds without significant strip improvement
++    int contactSamples = 0;    // > 0: nearest feasible NFP boundary projections per neighbour and angle
+ };
+ 
+ // Set one Params field from "name=value" (tuning flag --param). False on an unknown name or value.
+@@ -88,7 +93,8 @@
+ class State {
+ public:
+     // policy: geom::AnglePolicy whose angle list R_t the moves sample from.
+-    State(const io::Problem&, int policy);
++    State(const io::Problem&, int policy, place::NfpCache* cache = nullptr);
++    place::NfpCache* nfpCache() const { return cache_; }
+ 
+     const io::Problem& problem() const { return pr_; }
+     int policy() const { return policy_; }
+@@ -124,6 +130,7 @@
+ 
+     bool colliding(int i) const { return !coll_[i].empty(); }
+     void collidingItems(std::vector<int>& out) const;
++    void collidingNeighbours(int i, std::vector<int>& out) const;
+     long long pairCount() const { return pairs_; }
+     double overlap() const;          // z = sum over colliding pairs of o_ij (recomputed)
+     double maxPairOverlap() const;   // e_max
+@@ -150,6 +157,7 @@
+     double* wfind(int i, int j);
+ 
+     const io::Problem& pr_;
++    place::NfpCache* cache_ = nullptr; // shared, thread-safe cache; lifetime exceeds this worker
+     int policy_ = 0;
+     std::vector<std::vector<RotShape>> table_;
+     double Lc_ = 0.0;
+--- a/solver/src/place/blf.cpp
++++ b/solver/src/place/blf.cpp
+@@ -308,12 +308,64 @@
+     const int nt = static_cast<int>(pr.types.size());
+     std::vector<double> key(nt);
+     for (int t = 0; t < nt; ++t) key[t] = cfg.order == kOrderLength ? mbrLength(pr.types[t]) : pr.types[t].area;
++    if (cfg.seed && cfg.orderJitter > 0) {
++        uint64_t s = cfg.seed;
++        // Perturb type priorities, rather than only swapping copies at the few block boundaries.
++        // Keep similar-sized pieces together while exploring substantially different layouts.
++        for (double& v : key) v *= std::exp(cfg.orderJitter * (2.0 * uniform01(s) - 1.0));
++    }
+     std::vector<int> tidx(nt);
+     std::iota(tidx.begin(), tidx.end(), 0);
+     std::stable_sort(tidx.begin(), tidx.end(), [&](int a, int b) { return key[a] > key[b]; });
+     std::vector<int> items;
+-    for (int t : tidx)
+-        for (long long k = 0; k < static_cast<long long>(pr.types[t].quantity) * N; ++k) items.push_back(t);
++    if (cfg.largeFirstRatio > 0) {
++        double maxArea = 0.0;
++        for (const auto& type : pr.types) maxArea = std::max(maxArea, type.area);
++        std::vector<int> large, small;
++        for (int t : tidx) {
++            if (pr.types[t].area >= cfg.largeFirstRatio * maxArea) large.push_back(t);
++            else small.push_back(t);
++        }
++        std::vector<long long> remaining(nt);
++        for (int t = 0; t < nt; ++t) remaining[t] = static_cast<long long>(pr.types[t].quantity) * N;
++        // Visit every active large type once per cycle: large A, B, C, A, B, C, ...
++        // Each type keeps its own remaining count, including unequal quantities per set.
++        const int batch = std::max(1, cfg.largeBatch);
++        bool any;
++        do {
++            any = false;
++            for (int t : large) {
++                const int take = static_cast<int>(std::min<long long>(batch, remaining[t]));
++                items.insert(items.end(), take, t);
++                remaining[t] -= take;
++                any = any || remaining[t] > 0;
++            }
++        } while (any);
++        // Small shapes still search from the left, so they can fill holes throughout the fabric.
++        for (int t : small) items.insert(items.end(), static_cast<size_t>(remaining[t]), t);
++        // Do not apply the generic adjacent swaps across the large/small phase boundary.
++        return items;
++    }
++    if (cfg.orderMode > 0 && cfg.seed) {
++        struct Block { double priority; int type; int count; };
++        std::vector<Block> blocks;
++        uint64_t s = cfg.seed ^ 0xA0761D6478BD642FULL;
++        const int chunk = cfg.orderMode == 2 ? 1 : 2 + static_cast<int>(splitmix(s) % 7);
++        for (int t : tidx) {
++            const long long count = static_cast<long long>(pr.types[t].quantity) * N;
++            for (long long k = 0; k < count; k += chunk) {
++                const double priority = key[t] * std::exp(cfg.orderJitter * (2.0 * uniform01(s) - 1.0));
++                blocks.push_back({priority, t, static_cast<int>(std::min<long long>(chunk, count - k))});
++            }
++        }
++        std::stable_sort(blocks.begin(), blocks.end(), [](const Block& a, const Block& b) {
++            return a.priority > b.priority;
++        });
++        for (const Block& b : blocks) items.insert(items.end(), b.count, b.type);
++    } else {
++        for (int t : tidx)
++            for (long long k = 0; k < static_cast<long long>(pr.types[t].quantity) * N; ++k) items.push_back(t);
++    }
+     if (cfg.seed) {
+         uint64_t s = cfg.seed;
+         for (size_t i = 0; i + 1 < items.size(); ++i)
+--- a/solver/src/place/blf.hpp
++++ b/solver/src/place/blf.hpp
+@@ -35,6 +35,10 @@
+     int order = kOrderArea;  // Order
+     bool critRight = true;   // true: minimise p.x + maxx_orig; false: p.x + minx_orig
+     uint64_t seed = 0;       // 0: no order perturbation; else neighbouring swaps (p = 0.15)
++    double orderJitter = 0;  // seeded multiplicative type-priority noise; 0 preserves the original order
++    int orderMode = 0;      // 0: all copies by type; 1: shuffled short blocks; 2: shuffled individual copies
++    double largeFirstRatio = 0.0; // >0: area >= ratio*max area forms the alternating first phase
++    int largeBatch = 1;           // copies per large type per cycle; small types are placed afterwards
+ };
+ 
+ struct BlfStats {
+--- a/solver/src/place/portfolio.cpp
++++ b/solver/src/place/portfolio.cpp
+@@ -69,15 +69,16 @@
+         {Mbr4, kOrderArea, true, 0},  {In4, kOrderArea, true, 0},
+     };
+     BlfConfig c = base[((k % 16) + 16) % 8];
+-    if (k % 16 == 7 || k % 16 >= 8) {
+-        c.seed = mix64(seed * 0x100000001B3ULL + static_cast<uint64_t>(k % 16) + 1);
++    if (k >= 32) c.orderMode = ((k / 16) - 1) % 3;
++    if (k % 16 == 7 || k % 16 >= 8 || k >= 16) {
++        c.seed = mix64(seed * 0x100000001B3ULL + static_cast<uint64_t>(k) + 1);
+         if (c.seed == 0) c.seed = 1;
+     }
+     return c;
+ }
+ 
+ PortfolioResult runPortfolio(const io::Problem& pr, NfpCache& cache, int threads, uint64_t seed, Deadline dl,
+-                             int numVariants) {
++                             int numVariants, double orderJitter, double largeFirstRatio, int largeBatch) {
+     PortfolioResult out;
+     out.variants.resize(static_cast<size_t>(std::max(0, numVariants)));
+     std::atomic<int> next{0};
+@@ -88,6 +89,10 @@
+             VariantOutcome& o = out.variants[v];
+             o.variant = v;
+             o.cfg = variantConfig(v, seed);
++            o.cfg.largeFirstRatio = largeFirstRatio;
++            o.cfg.largeBatch = largeBatch;
++            if (v >= 7) o.cfg.orderJitter = orderJitter;
++            if (v >= 16) o.cfg.orderJitter = std::max(0.35, orderJitter) * (v >= 48 ? 2.0 : 1.0);
+             if (dl.expired()) continue;
+             o.ran = true;
+             const auto t0 = std::chrono::steady_clock::now();
+--- a/solver/src/place/portfolio.hpp
++++ b/solver/src/place/portfolio.hpp
+@@ -57,6 +57,7 @@
+ // then shorter usedLength, then lower variant index (deterministic for a given seed whenever
+ // every variant finishes before the deadline).
+ PortfolioResult runPortfolio(const io::Problem&, NfpCache&, int threads, uint64_t seed, Deadline,
+-                             int numVariants = kNumVariants);
++                             int numVariants = kNumVariants, double orderJitter = 0.0,
++                             double largeFirstRatio = 0.0, int largeBatch = 1);
+ 
+ }  // namespace place
+--- a/solver/tests/test_main.cpp
++++ b/solver/tests/test_main.cpp
+@@ -879,6 +879,67 @@
+     std::printf("    %ld kind pairs: area mismatches %ld; %ld ray samples, %ld staged/full and %ld NFP/collide "
+                 "mismatches; %ld contact vertices, %ld colShape collisions; NFP %.3f ms (full union %.3f ms)\n",
+                 pairs, areaBad, raySamples, windBad, rayBad, contacts, contactBad, msRed / pairs, msFull / pairs);
++}
++
++void testLargeFirstOrder() {
++    // Synthetic type metadata keeps ordering checks independent of training files and NFPs.
++    io::Problem pr;
++    pr.L = 6000;
++    pr.W = 1500;
++    pr.types.resize(5);
++    const double areas[] = {25, 100, 50, 10, 75};
++    const int quantities[] = {2, 1, 3, 4, 2};
++    for (size_t t = 0; t < pr.types.size(); ++t) {
++        pr.types[t].area = areas[t];
++        pr.types[t].quantity = quantities[t];
++    }
++    place::BlfConfig cfg;
++    cfg.largeFirstRatio = 0.5;  // type 2 is exactly on the inclusive large/small threshold
++    const std::vector<int> cyclic = {1, 4, 2, 4, 2, 2, 0, 0, 3, 3, 3, 3};
++    CHECK(place::itemOrder(pr, 1, cfg) == cyclic);
++    cfg.largeBatch = 2;
++    const std::vector<int> pairs = {1, 4, 4, 2, 2, 2, 0, 0, 3, 3, 3, 3};
++    CHECK(place::itemOrder(pr, 1, cfg) == pairs);
++    cfg.largeBatch = 1;
++    cfg.seed = 17;
++    // A seed without jitter must not invoke generic swaps, including at the phase boundary.
++    CHECK(place::itemOrder(pr, 1, cfg) == cyclic);
++    CHECK(place::itemOrder(pr, 0, cfg).empty());
++
++    for (double ratio : {0.1, 0.5, 0.75, 1.0}) {
++        cfg.largeFirstRatio = ratio;
++        for (int batch : {1, 2}) {
++            cfg.largeBatch = batch;
++            for (uint64_t seed = 1; seed <= 32; ++seed) {
++                cfg.seed = seed;
++                cfg.orderJitter = 1.5;  // priorities can cross the unperturbed area threshold
++                cfg.orderMode = static_cast<int>(seed % 3);
++                const int N = 3;
++                const auto order = place::itemOrder(pr, N, cfg);
++                CHECK(order == place::itemOrder(pr, N, cfg));
++                CHECK(order.size() == 36);
++                std::vector<int> counts(pr.types.size());
++                bool smallSeen = false;
++                for (int t : order) {
++                    CHECK(t >= 0 && t < static_cast<int>(pr.types.size()));
++                    if (t < 0 || t >= static_cast<int>(pr.types.size())) continue;
++                    ++counts[t];
++                    if (pr.types[t].area >= ratio * 100) CHECK(!smallSeen);
++                    else smallSeen = true;
++                }
++                for (size_t t = 0; t < pr.types.size(); ++t) CHECK(counts[t] == quantities[t] * N);
++                CHECK(place::itemOrder(pr, 0, cfg).empty());
++            }
++        }
++    }
++
++    io::Problem single;
++    single.types.resize(1);
++    single.types[0].area = 100;
++    single.types[0].quantity = 7;
++    const std::vector<int> singleExpected(21, 0);
++    CHECK(place::itemOrder(single, 3, cfg) == singleExpected);
++    CHECK(place::itemOrder(single, 0, cfg).empty());
+ }
+ 
+ void testBlf() {
+@@ -1145,6 +1206,25 @@
+         past.dl = place::Deadline::in(-1.0);
+         CHECK(srch.separate(P.nMaxExplore, past, nullptr) == opt::SepResult::Stopped);
+     }
++    // NFP contact projections must resolve a collision even with all random/CD moves disabled.
++    {
++        const place::Kinds kinds(pr);
++        place::NfpCache cache(kinds);
++        opt::State s(pr, 0, &cache);
++        s.load({{0, 0.0, {30, 25}, 0}, {0, 0.0, {65, 25}, 0}}, 100.0);
++        CHECK(s.pairCount() == 1);
++        opt::Params C = P;
++        C.nDiv = C.nFoc = C.cdMaxEval = 0;
++        C.contactSamples = 2;
++        opt::Rng rng(1);
++        opt::Searcher search(s, C, rng);
++        search.searchPosition(0);
++        CHECK(cache.computed() > 0);
++        CHECK(s.pairCount() == 0 && insideContainer(s));
++        auto placements = s.placements();
++        place::assignSets(pr, placements);
++        CHECK(validate::check(pr, placements).ok);
++    }
+     // free rotation: still separates, angles leave the table
+     {
+         opt::State s(pr, 0);
+@@ -1172,6 +1252,17 @@
+         if (start.empty() && v.res.strips.count(p1.n + 1)) start = v.res.strips.at(p1.n + 1).items;
+     CHECK(!start.empty());
+     if (start.empty()) return;
++    // A stagnation restart returns control to the driver, with no infeasible layout published.
++    {
++        opt::State s(pr, 0);
++        opt::Params P;
++        P.restartSeconds = 1e-9;
++        opt::Rng rng(9);
++        opt::Control ctl;
++        opt::ExploreStats stats;
++        const auto result = opt::explore(s, start, P, rng, ctl, {}, &stats);
++        CHECK(!result && stats.restarts == 1);
++    }
+     auto runOnce = [&](uint64_t seed, long long iters, opt::ExploreStats* st) {
+         opt::State s(pr, 0);
+         opt::Rng rng(seed);
+@@ -1257,6 +1348,7 @@
+     runGroup("policy_angles", testAngles);
+     runGroup("validator_timing", testValidatorTiming);
+     runGroup("nfp", testNfp);
++    runGroup("large_first_order", testLargeFirstOrder);
+     runGroup("blf", testBlf);
+     runGroup("opt_state", testOptState);
+     runGroup("opt_separate", testOptSeparate);
+--- /dev/null
++++ b/tools/audit_dimensions.py
+@@ -0,0 +1,110 @@
++"""Audit canonical fabric dimensions and recheck saved layouts using the untouched leader checker."""
++from concurrent.futures import ProcessPoolExecutor, as_completed
++import csv
++import hashlib
++import importlib.util
++import json
++from pathlib import Path
++import zipfile
++
++ROOT = Path(__file__).resolve().parents[1]
++WORKSPACE = ROOT.parents[1]
++SOURCE = WORKSPACE / "ithackathon2026-fabric-nesting-main.git"
++LEADER = ROOT.parent / "leader_goc/ithackathon2026-fabric-nesting-main"
++_check = None
++_original_data = None
++
++
++def sha(raw):
++    return hashlib.sha256(raw).hexdigest()
++
++
++def initialize(checker_path, original_data):
++    global _check, _original_data
++    spec = importlib.util.spec_from_file_location("untouched_leader_checker", checker_path)
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    _check = module.check
++    _original_data = Path(original_data)
++
++
++def check_saved(task):
++    group, name, layout_path, expected_n = task
++    try:
++        inp = json.loads((_original_data / name).read_text(encoding="utf-8"))
++        out = json.loads(Path(layout_path).read_text(encoding="utf-8"))
++        result = _check(inp, out, max_errors=5)
++        return {"group": group, "file": name, "L": inp["L"], "W": inp["W"],
++                "valid": result["valid"], "n": result["n"], "expected_n": expected_n,
++                "same_n": result["n"] == expected_n, "WA": result["WA"], "errors": result["errors"]}
++    except Exception as e:
++        return {"group": group, "file": name, "valid": False, "same_n": False, "errors": [str(e)]}
++
++
++def main():
++    audit = {"expected_sheet_mm": {"L": 6000, "W": 1500, "area": 9000000}, "input_errors": [],
++             "canonical_files": [], "recorded_input_hashes_checked": 0, "recorded_input_hash_errors": []}
++    with zipfile.ZipFile(WORKSPACE / "setup/dataset.zip") as z:
++        names = sorted(n for n in z.namelist() if "/train/set_" in n and n.endswith(".json"))
++        canonical_hashes = {}
++        for member in names:
++            name = Path(member).name
++            raw = z.read(member)
++            doc = json.loads(raw)
++            canonical_hashes[name] = sha(raw)
++            if (doc["L"], doc["W"]) != (6000, 1500):
++                audit["input_errors"].append({"file": name, "source": "canonical zip", "dimensions": [doc["L"], doc["W"]]})
++            for base in (SOURCE / "data/raw/train", ROOT / "data/raw/train"):
++                if sha((base / name).read_bytes()) != canonical_hashes[name]:
++                    audit["input_errors"].append({"file": name, "source": str(base), "error": "hash differs from canonical input"})
++            audit["canonical_files"].append({"file": name, "L": doc["L"], "W": doc["W"], "sha256": canonical_hashes[name]})
++    if len(names) != 1000 or audit["input_errors"]:
++        raise RuntimeError(f"Input audit failed: {audit['input_errors']}")
++    for meta in (ROOT / "runs").rglob("meta.json"):
++        doc = json.loads(meta.read_text(encoding="utf-8"))
++        for name, value in doc.get("signature", {}).get("inputs", {}).items():
++            audit["recorded_input_hashes_checked"] += 1
++            if canonical_hashes.get(name) != value:
++                audit["recorded_input_hash_errors"].append({"meta": str(meta), "file": name})
++    with zipfile.ZipFile(ROOT.parent / "tai_lieu_goc/ma_nguon_leader.zip") as z:
++        original_checker = z.read("ithackathon2026-fabric-nesting-main/tools/checker.py")
++    checker_path = LEADER / "tools/checker.py"
++    assert checker_path.read_bytes() == original_checker
++    audit["leader_checker_sha256"] = sha(original_checker)
++    tasks = []
++    best_dir = ROOT / "runs/best_all_20261212"
++    best = json.loads((best_dir / "manifest.json").read_text(encoding="utf-8"))
++    tasks.extend(("best_1000", name, str(best_dir / "out" / name), record["n"]) for name, record in best.items())
++    groups = {
++        "leader_train60": ROOT / "runs/20261212-204006_round2_leader60",
++        "contact_train60": ROOT / "runs/round2_contact60/contact",
++        "leader_holdout60": sorted((ROOT / "runs").glob("*round2_holdout_leader60"))[-1],
++        "contact_holdout60": ROOT / "runs/round2_holdout60/contact",
++        "leader_120": sorted((ROOT / "runs").glob("*round2_production_leader120"))[-1],
++        "contact_120": ROOT / "runs/round2_production120/contact",
++    }
++    for group, folder in groups.items():
++        with (folder / "results.csv").open(encoding="utf-8", newline="") as f:
++            tasks.extend((group, row["file"], str(folder / "out" / row["file"]), int(float(row["n"]))) for row in csv.DictReader(f))
++    audit["layouts"] = []
++    print(f"Inputs: 1000/1000 canonical, copied and original inputs match; rechecking {len(tasks)} layouts", flush=True)
++    with ProcessPoolExecutor(max_workers=4, initializer=initialize, initargs=(str(checker_path), str(SOURCE / "data/raw/train"))) as pool:
++        futures = [pool.submit(check_saved, t) for t in tasks]
++        for future in as_completed(futures):
++            audit["layouts"].append(future.result())
++            if len(audit["layouts"]) % 100 == 0:
++                print(f"Checked {len(audit['layouts'])}/{len(tasks)} layouts", flush=True)
++    audit["layouts"].sort(key=lambda r: (r["group"], r["file"]))
++    audit["invalid_layouts"] = [r for r in audit["layouts"] if not r["valid"] or not r["same_n"]]
++    audit["passed"] = not (audit["input_errors"] or audit["recorded_input_hash_errors"] or audit["invalid_layouts"])
++    out = ROOT / "runs/fabric_dimension_audit_20261213.json"
++    out.write_text(json.dumps(audit, indent=2), encoding="utf-8")
++    summary = {"passed": audit["passed"], "inputs": len(names), "sheet_mm": [6000,1500],
++               "layout_checks":len(tasks), "invalid_layouts":len(audit["invalid_layouts"]),
++               "recorded_input_hashes_checked":audit["recorded_input_hashes_checked"], "report":str(out)}
++    print(json.dumps(summary,indent=2))
++    return 0 if audit["passed"] else 1
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+--- /dev/null
++++ b/tools/experiment.py
+@@ -0,0 +1,167 @@
++"""Reproducible, resumable offline heuristic tuning and validation.
++
++Keeps separate tuning/holdout samples, validates every output, ranks by total WA,
++and archives the best observed layout per input. No archive is read during solving.
++"""
++from __future__ import annotations
++
++import argparse
++from concurrent.futures import ThreadPoolExecutor, as_completed
++import hashlib
++import json
++import os
++from pathlib import Path
++import random
++import time
++
++import bench
++from keep_best import collect
++
++CONFIGS = {
++    "baseline": [],
++    "jitter035": ["--order-jitter", "0.35"],
++    "jitter070": ["--order-jitter", "0.70"],
++    "sorted": ["--order-jitter", "0.35", "--param", "startSort=1", "--param", "startTop=4"],
++    "free_rot": ["--order-jitter", "0.35", "--free-rot", "1"],
++    "expanded32": ["--variants", "32"],
++    "mixed48": ["--variants", "48"],
++    "mixed64": ["--variants", "64"],
++    "islands": ["--variants", "32", "--param", "startSort=1", "--param", "diverseWorkers=1"],
++    "restart": ["--variants", "32", "--param", "startSort=1", "--param", "diverseWorkers=1", "--param", "restartSeconds=8"],
++    "contact": ["--variants", "32", "--param", "startSort=1", "--param", "contactSamples=2"],
++    "contact_restart": ["--variants", "32", "--param", "startSort=1", "--param", "contactSamples=2", "--param", "diverseWorkers=1", "--param", "restartSeconds=8"],
++    "large25": ["--variants", "32", "--param", "startSort=1", "--param", "contactSamples=2", "--large-first", "0.25"],
++    "large50": ["--variants", "32", "--param", "startSort=1", "--param", "contactSamples=2", "--large-first", "0.50"],
++    "large25_batch2": ["--variants", "32", "--param", "startSort=1", "--param", "contactSamples=2", "--large-first", "0.25", "--large-batch", "2"],
++}
++
++
++def split_files(files, size, seed):
++    files = sorted(files)
++    train = sorted(random.Random(seed).sample(files, min(size, len(files))))
++    remain = sorted(set(files) - set(train))
++    holdout = sorted(random.Random(seed + 1).sample(remain, min(size, len(remain))))
++    return {"train": train, "holdout": holdout, "all": files}
++
++
++def atomic_json(path, value):
++    path = Path(path)
++    tmp = path.with_suffix(path.suffix + ".tmp")
++    tmp.write_text(json.dumps(value, indent=2), encoding="utf-8")
++    os.replace(tmp, path)
++
++
++def digest(path):
++    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
++
++
++def verify_sheet_dimensions(paths, expected=None):
++    """Verify the supplied sheets without modifying or normalizing any input."""
++    dimensions = {}
++    for path in paths:
++        inp = json.loads(Path(path).read_text(encoding="utf-8"))
++        actual = [inp.get("L"), inp.get("W")]
++        if expected is not None and actual != list(expected):
++            raise ValueError(f"{Path(path).name}: fabric {actual} differs from required {list(expected)} mm; input left unchanged")
++        dimensions[Path(path).name] = {"L": actual[0], "W": actual[1]}
++    return dimensions
++
++
++def run_config(paths, args, name, root):
++    run_dir = root / name
++    out_dir = run_dir / "out"
++    out_dir.mkdir(parents=True, exist_ok=True)
++    extra = ["--threads", str(args.threads), "--time", str(args.time), "--seed", str(args.solver_seed)] + CONFIGS[name]
++    signature = {"solver_sha256": digest(args.solver), "solver_args": extra,
++                 "inputs": {p.name: digest(p) for p in paths}}
++    meta_path = run_dir / "meta.json"
++    journal = run_dir / "rows.json"
++    if meta_path.exists():
++        old = json.loads(meta_path.read_text())
++        if old["signature"] != signature:
++            raise ValueError(f"{run_dir}: executable/data/options changed; use a new --output directory")
++    else:
++        atomic_json(meta_path, {"signature": signature, "solver": str(Path(args.solver).resolve()),
++                               "solver_args": extra, "jobs": args.jobs, "timeout": 120,
++                               "input_sheet_dimensions": args.verified_dimensions,
++                               "required_sheet_mm": args.sheet_size,
++                               "files": [p.name for p in paths]})
++    rows = json.loads(journal.read_text()) if journal.exists() else []
++    done = {r["file"] for r in rows}
++    started = time.monotonic()
++    todo = [p for p in paths if p.name not in done]
++    print(f"{name}: {len(done)}/{len(paths)} completed, {len(todo)} remaining", flush=True)
++    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
++        pending = {pool.submit(bench.run_one, str(p), str(out_dir), str(args.solver), extra, 120): p for p in todo}
++        for future in as_completed(pending):
++            row = future.result()
++            rows.append(row)
++            rows.sort(key=lambda r: r["file"])
++            atomic_json(journal, rows)
++            bench.write_csv(str(run_dir / "results.csv"), rows)
++            print(f"{name} [{len(rows)}/{len(paths)}] {row['file']} n={row['n']} "
++                  f"valid={row['valid']} time={row['time_s']:.2f}s", flush=True)
++    summary = bench.summarize(rows)
++    summary["config"] = name
++    summary["elapsed_this_invocation"] = time.monotonic() - started
++    atomic_json(run_dir / "summary.json", summary)
++    return summary
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__)
++    ap.add_argument("--data", type=Path, default=Path(bench.DEFAULT_DATA))
++    ap.add_argument("--solver", type=Path, default=Path(bench.DEFAULT_SOLVER))
++    ap.add_argument("--output", type=Path, required=True)
++    ap.add_argument("--group", choices=["train", "holdout", "all"], default="train")
++    ap.add_argument("--selected", type=Path, help="optional JSON array of filenames within the selected group")
++    ap.add_argument("--split", type=Path, help="predefined experiment JSON with train/holdout filenames")
++    ap.add_argument("--sheet-size", type=int, nargs=2, metavar=("L", "W"),
++                    help="reject mismatching input sheets before any solver starts; never resize inputs")
++    ap.add_argument("--sample", type=int, default=50)
++    ap.add_argument("--seed", type=int, default=1212)
++    ap.add_argument("--solver-seed", type=int, default=1)
++    ap.add_argument("--configs", choices=list(CONFIGS), nargs="+", default=list(CONFIGS))
++    ap.add_argument("--time", type=float, default=20)
++    ap.add_argument("--jobs", type=int, default=4)
++    ap.add_argument("--threads", type=int, default=4)
++    a = ap.parse_args()
++    if not (0 < a.time <= 120 and a.jobs > 0 and a.threads > 0 and a.sample > 0):
++        ap.error("time must be in (0,120], jobs/threads/sample must be positive")
++    if a.jobs * a.threads > (os.cpu_count() or 1):
++        ap.error("jobs * threads must not exceed available logical processors")
++    groups = split_files(list(a.data.glob("set_*.json")), a.sample, a.seed)
++    if a.split:
++        supplied = json.loads(a.split.read_text(encoding="utf-8"))
++        for group in ("train", "holdout"):
++            groups[group] = [a.data / n for n in supplied[group]]
++        if set(groups["train"]) & set(groups["holdout"]):
++            ap.error("train and holdout must be disjoint")
++    paths = groups[a.group]
++    if a.selected:
++        names = json.loads(a.selected.read_text())
++        available = {p.name: p for p in paths}
++        if not isinstance(names, list) or any(n not in available for n in names):
++            ap.error("--selected must list filenames belonging to the selected group")
++        paths = [available[n] for n in sorted(set(names))]
++    if not paths:
++        ap.error("no inputs in the selected group")
++    try:
++        a.verified_dimensions = verify_sheet_dimensions(paths, a.sheet_size)
++    except (OSError, ValueError) as error:
++        ap.error(str(error))
++    a.output.mkdir(parents=True, exist_ok=True)
++    atomic_json(a.output / "split.json", {"seed": a.seed, "group": a.group, "selected": [p.name for p in paths],
++                "train": [p.name for p in groups["train"]], "holdout": [p.name for p in groups["holdout"]]})
++    summaries = []
++    for name in a.configs:
++        summaries.append(run_config(paths, a, name, a.output))
++        collect([a.output / name], a.data, a.output / "best")
++        ranked = sorted(summaries, key=lambda s: (s["total_WA"], s["mean_time_s"]))
++        atomic_json(a.output / "ranking.json", ranked)
++    print(json.dumps(ranked, indent=2))
++    return int(any(s["valid_pct"] < 100 or s["timeouts"] for s in summaries))
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+--- /dev/null
++++ b/tools/finish_largefirst.py
+@@ -0,0 +1,50 @@
++"""Finish the authorized large-first experiment after its tuning run, then archive/report."""
++import json
++from pathlib import Path
++import subprocess
++import sys
++import time
++
++ROOT = Path(__file__).resolve().parents[1]
++RUN = ROOT / "runs/largefirst_20261213"
++
++
++def main():
++    started = time.monotonic()
++    last_status = -1.0
++    while True:
++        ranking_path = RUN / "train/ranking.json"
++        ranking = json.loads(ranking_path.read_text()) if ranking_path.exists() else []
++        complete = {r["config"] for r in ranking if r["files"] == 500}
++        if {"contact", "large25", "large50"} <= complete:
++            break
++        if time.monotonic() - started > 3*3600:
++            raise TimeoutError("Tuning has not completed; leave measured results for a later resume")
++        if time.monotonic() - last_status >= 45:
++            progress = {}
++            for name in ("contact", "large25", "large50"):
++                path = RUN / f"train/{name}/rows.json"
++                progress[name] = len(json.loads(path.read_text())) if path.exists() else 0
++            print("Tuning progress " + json.dumps(progress), flush=True)
++            last_status = time.monotonic()
++        time.sleep(5)
++    candidates = [r for r in ranking if r["config"] in ("large25", "large50")]
++    winner = min(candidates, key=lambda r: (r["total_WA"], r["mean_time_s"], r["config"]))["config"]
++    chosen = {"selected_from": "500 tuning files only", "winner": winner, "ranking": ranking}
++    (RUN / "selection_locked.json").write_text(json.dumps(chosen, indent=2), encoding="utf-8")
++    print("Selected " + winner + "; starting the other 500 cases and matched contact reference", flush=True)
++    command = [sys.executable, str(ROOT / "tools/experiment.py"), "--solver", str(ROOT / "build/nest_largefirst.exe"),
++               "--output", str(RUN / "holdout"), "--split", str(ROOT / "research/largefirst_split_20261213.json"),
++               "--group", "holdout", "--configs", "contact", winner, "--time", "20", "--jobs", "8", "--threads", "2",
++               "--sheet-size", "6000", "1500"]
++    subprocess.run(command, cwd=ROOT, check=True)
++    groups = [RUN / "train" / c for c in ("contact", "large25", "large50")]
++    groups += [RUN / "holdout" / c for c in ("contact", winner)]
++    subprocess.run([sys.executable, str(ROOT / "tools/keep_best.py"), *map(str, groups),
++                    "--output", str(ROOT / "runs/best_all_20261212")], cwd=ROOT, check=True)
++    subprocess.run([sys.executable, str(ROOT / "research/report_largefirst.py")], cwd=ROOT, check=True)
++    print("Finished 1,000 distinct inputs; matched comparisons, archive and report saved", flush=True)
++
++
++if __name__ == "__main__":
++    main()
+--- /dev/null
++++ b/tools/keep_best.py
+@@ -0,0 +1,78 @@
++"""Offline archive of validated layouts from benchmark runs; never used by the solver.
++
++python tools/keep_best.py runs/<run1> runs/<run2> --output runs/best
++The archive is experiment material, not a contest submission or a layout lookup table.
++"""
++from __future__ import annotations
++
++import argparse
++import csv
++import json
++import os
++from pathlib import Path
++import shutil
++
++from checker import check
++from bench import DEFAULT_DATA
++
++
++def collect(run_dirs, data_dir, output):
++    output = Path(output)
++    dest = output / "out"
++    dest.mkdir(parents=True, exist_ok=True)
++    manifest_path = output / "manifest.json"
++    previous = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
++    best = {}
++    # Recheck archived files too: never trust an old manifest or a CSV's validity flag.
++    for name, record in previous.items():
++        inp = Path(data_dir) / name
++        layout = dest / name
++        if inp.exists() and layout.exists():
++            rep = check(json.loads(inp.read_text()), json.loads(layout.read_text()))
++            if rep["valid"]:
++                best[name] = dict(record, n=rep["n"], WA=rep["WA"])
++    for run in map(Path, run_dirs):
++        meta_path = run / "meta.json"
++        meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
++        with (run / "results.csv").open(encoding="utf-8", newline="") as f:
++            rows = list(csv.DictReader(f))
++        for row in rows:
++            if row["valid"].lower() != "true" or row.get("timeout", "").lower() == "true":
++                continue
++            name = row["file"]
++            if Path(name).name != name:
++                raise ValueError(f"invalid dataset filename {name!r}")
++            candidate = run / "out" / name
++            rep = check(json.loads((Path(data_dir) / name).read_text()), json.loads(candidate.read_text()))
++            if not rep["valid"]:
++                continue
++            old = best.get(name)
++            if old and (old["n"] > rep["n"] or (old["n"] == rep["n"] and
++                                                 old.get("time_s", float("inf")) <= float(row["time_s"]))):
++                continue
++            tmp = dest / (name + ".tmp")
++            shutil.copyfile(candidate, tmp)
++            os.replace(tmp, dest / name)
++            best[name] = {"n": rep["n"], "WA": rep["WA"], "utilization": rep["utilization"],
++                          "time_s": float(row["time_s"]), "source": str(run.resolve()),
++                          "solver_args": meta.get("solver_args", [])}
++    tmp = manifest_path.with_suffix(".tmp")
++    tmp.write_text(json.dumps(best, indent=2, sort_keys=True), encoding="utf-8")
++    os.replace(tmp, manifest_path)
++    return best
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__)
++    ap.add_argument("runs", nargs="+")
++    ap.add_argument("--data", default=DEFAULT_DATA)
++    ap.add_argument("--output", default="runs/best")
++    a = ap.parse_args()
++    best = collect(a.runs, a.data, a.output)
++    print(json.dumps({"files": len(best), "total_sets": sum(x["n"] for x in best.values()),
++                      "total_WA": sum(x["WA"] for x in best.values()),
++                      "manifest": str(Path(a.output).resolve() / "manifest.json")}, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+--- /dev/null
++++ b/tools/tests/test_dimension_guard.py
+@@ -0,0 +1,37 @@
++"""Training must refuse a changed fabric size before executing any solver."""
++import json
++from pathlib import Path
++import sys
++
++import pytest
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++import experiment
++
++
++def test_wrong_sheet_rejected_before_solver_without_editing_input(tmp_path, monkeypatch):
++    data = tmp_path / "data"
++    data.mkdir()
++    source = data / "set_000000.json"
++    source.write_text(json.dumps({"L": 12000, "W": 1500, "pieces": []}))
++    before = source.read_bytes()
++    output = tmp_path / "run"
++    def unexpected_solver(*args, **kwargs):
++        pytest.fail("solver must never start for a mismatching fabric size")
++    monkeypatch.setattr(experiment, "run_config", unexpected_solver)
++    monkeypatch.setattr(sys, "argv", ["experiment.py", "--data", str(data), "--group", "all",
++                                    "--output", str(output), "--configs", "baseline", "--sheet-size", "6000", "1500"])
++    with pytest.raises(SystemExit) as result:
++        experiment.main()
++    assert result.value.code == 2
++    assert source.read_bytes() == before
++    assert not output.exists()
++
++
++def test_original_sheet_verified_without_modification(tmp_path):
++    source = tmp_path / "set_000000.json"
++    source.write_text('{"L":6000,"W":1500,"pieces":[]}')
++    before = source.read_bytes()
++    assert experiment.verify_sheet_dimensions([source], [6000, 1500]) == {
++        source.name: {"L": 6000, "W": 1500}}
++    assert source.read_bytes() == before
+--- /dev/null
++++ b/tools/tests/test_keep_best.py
+@@ -0,0 +1,51 @@
++"""The experiment archive must not lose or accept invalid layouts based on a CSV claim."""
++import csv
++import json
++from pathlib import Path
++import sys
++
++ROOT = Path(__file__).resolve().parents[2]
++sys.path.insert(0, str(ROOT / "tools"))
++from keep_best import collect
++
++FIX = Path(__file__).parent / "fixtures"
++
++
++def make_run(tmp_path, name, layout, *, timeout=False):
++    run = tmp_path / name
++    (run / "out").mkdir(parents=True)
++    (run / "out" / "set_000000.json").write_text(layout)
++    with (run / "results.csv").open("w", newline="") as f:
++        w = csv.DictWriter(f, fieldnames=["file", "valid", "timeout", "time_s", "n"])
++        w.writeheader()
++        # Deliberately untrustworthy n: the archive has to recompute it.
++        w.writerow(dict(file="set_000000.json", valid=True, timeout=timeout, time_s=1, n=999))
++    return run
++
++
++def test_best_archive_validates_and_never_regresses(tmp_path):
++    data = tmp_path / "data"
++    data.mkdir()
++    (data / "set_000000.json").write_bytes((FIX / "example_input.json").read_bytes())
++    better = make_run(tmp_path, "better", (FIX / "example_output_n2.json").read_text())
++    worse = make_run(tmp_path, "worse", (FIX / "example_output_n1.json").read_text())
++    invalid = make_run(tmp_path, "invalid", '{"placements":[{"piece_id":"wrong"}]}')
++    archive = tmp_path / "best"
++    first = collect([better], data, archive)
++    assert first["set_000000.json"]["n"] == 2
++    before = (archive / "out" / "set_000000.json").read_bytes()
++    after = collect([worse, invalid], data, archive)
++    assert after["set_000000.json"]["n"] == 2
++    assert (archive / "out" / "set_000000.json").read_bytes() == before
++    # A modified archived layout is checked again, rather than trusting manifest n.
++    (archive / "out" / "set_000000.json").write_text('{"placements": []}')
++    repaired = collect([worse], data, archive)
++    assert repaired["set_000000.json"]["n"] == 1
++
++
++def test_timed_out_run_is_not_archived(tmp_path):
++    data = tmp_path / "data"
++    data.mkdir()
++    (data / "set_000000.json").write_bytes((FIX / "example_input.json").read_bytes())
++    run = make_run(tmp_path, "timed", (FIX / "example_output_n2.json").read_text(), timeout=True)
++    assert collect([run], data, tmp_path / "best") == {}
+--- /dev/null
++++ b/tools/tests/test_solver_resume.py
+@@ -0,0 +1,70 @@
++"""Regression checks for preserving validated incumbents and input files."""
++import json
++from pathlib import Path
++import subprocess
++
++import pytest
++
++NEST = Path(__file__).resolve().parents[2] / "build" / "nest.exe"
++pytestmark = pytest.mark.skipif(not NEST.exists(), reason="solver not built")
++
++
++def problem(tmp_path):
++    inp = tmp_path / "input.json"
++    inp.write_text(json.dumps({"L": 22, "W": 11, "pieces": [
++        {"id": "R", "quantity": 1, "vertices": [[0, 0], [10, 0], [10, 10], [0, 10]]}]}))
++    return inp
++
++
++def test_resume_keeps_valid_incumbent_at_expired_search_deadline(tmp_path):
++    inp = problem(tmp_path)
++    out = tmp_path / "out.json"
++    out.write_text(json.dumps({"placements": [
++        {"set_id": 1, "piece_id": "R", "vertices": [[0, 0], [10, 0], [10, 10], [0, 10]]},
++        {"set_id": 2, "piece_id": "R", "vertices": [[11.001, 0], [21.001, 0], [21.001, 10], [11.001, 10]]}]}))
++    before = out.read_bytes()
++    run = subprocess.run([str(NEST), str(inp), str(out), "--resume", "--time", "0.000001", "--threads", "1"],
++                         capture_output=True, text=True, timeout=5)
++    assert run.returncode == 0, run.stderr
++    assert out.read_bytes() == before
++    assert "retained validated incumbent n=2" in run.stderr
++
++
++def test_resume_rejects_invalid_incumbent(tmp_path):
++    inp = problem(tmp_path)
++    out = tmp_path / "out.json"
++    out.write_text('{"placements":[{"piece_id":"wrong","set_id":1,"center":[0,0]}]}')
++    run = subprocess.run([str(NEST), str(inp), str(out), "--resume", "--time", "0.000001", "--threads", "1"],
++                         capture_output=True, text=True, timeout=5)
++    assert run.returncode == 0, run.stderr
++    assert "previous output is invalid" in run.stderr
++    assert all(p["piece_id"] == "R" for p in json.loads(out.read_text())["placements"])
++    validated = subprocess.run([str(NEST), "--validate", str(inp), str(out)], capture_output=True, text=True, timeout=5)
++    assert validated.returncode == 0, validated.stdout
++
++
++def test_input_output_same_path_is_rejected_without_mutation(tmp_path):
++    inp = problem(tmp_path)
++    before = inp.read_bytes()
++    run = subprocess.run([str(NEST), str(inp), str(inp)], capture_output=True, text=True, timeout=5)
++    assert run.returncode == 2
++    assert inp.read_bytes() == before
++
++
++def test_unicode_paths_can_be_read_and_atomically_replaced(tmp_path):
++    directory = tmp_path / "Thuật toán"
++    directory.mkdir()
++    inp = problem(directory)
++    named = directory / "mảnh rập.json"
++    inp.rename(named)
++    out = directory / "bố trí.json"
++    run = subprocess.run([str(NEST), str(named), str(out), "--time", "0.3", "--threads", "1"],
++                         capture_output=True, timeout=5)
++    assert run.returncode == 0, run.stderr
++    assert out.exists()
++    before = out.read_bytes()
++    resumed = subprocess.run([str(NEST), str(named), str(out), "--resume", "--time", "0.1", "--threads", "1"],
++                             capture_output=True, timeout=5)
++    assert resumed.returncode == 0, resumed.stderr
++    assert json.loads(out.read_text())["placements"]
++    assert out.read_bytes() == before
+--- /dev/null
++++ b/scripts/build-portable.ps1
+@@ -0,0 +1,49 @@
++param([string]$Cxx = '', [switch]$SkipTests, [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$OutputName = 'nest')
++$ErrorActionPreference = 'Stop'
++$taskRoot = Split-Path -Parent $PSScriptRoot
++if (-not $Cxx) {
++    $taskFound = Get-Command g++.exe -ErrorAction SilentlyContinue
++    if ($taskFound) { $Cxx = $taskFound.Source }
++    else {
++        $taskParent = Split-Path -Parent $taskRoot
++        foreach ($taskBase in @($taskParent, (Split-Path -Parent $taskParent))) {
++            $taskCandidate = Join-Path $taskBase 'setup/w64devkit/bin/g++.exe'
++            if (Test-Path -LiteralPath $taskCandidate) { $Cxx = $taskCandidate; break }
++        }
++    }
++}
++if (-not (Test-Path -LiteralPath $Cxx)) { throw 'Pass -Cxx <path-to-g++.exe> (C++17 compiler required).' }
++$taskBuild = Join-Path $taskRoot 'build'
++$taskObj = Join-Path $taskBuild 'portable-obj'
++Set-Location -LiteralPath $taskRoot
++New-Item -ItemType Directory -Force $taskObj | Out-Null
++$taskFlags = @('-std=c++17', '-O2', '-pthread', '-D_USE_MATH_DEFINES',
++    '-Isolver/src', '-Isolver/third_party/Clipper2/include', '-Isolver/third_party/nlohmann_json')
++$taskHeaders = Get-ChildItem "$taskRoot/solver" -Recurse -File | Where-Object Extension -In '.hpp', '.h'
++$taskHeaderTime = ($taskHeaders | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc
++$taskSources = @(Get-ChildItem "$taskRoot/solver/src" -Recurse -Filter *.cpp | Where-Object Name -NE 'main.cpp') +
++    @(Get-ChildItem "$taskRoot/solver/third_party/Clipper2/src" -Filter *.cpp)
++$taskObjects = @()
++foreach ($taskSource in $taskSources) {
++    $taskObject = Join-Path $taskObj ($taskSource.BaseName + '.o')
++    $taskObjects += $taskObject
++    if (-not (Test-Path $taskObject) -or (Get-Item $taskObject).LastWriteTimeUtc -lt $taskSource.LastWriteTimeUtc -or
++        (Get-Item $taskObject).LastWriteTimeUtc -lt $taskHeaderTime) {
++        Write-Host "Compiling $($taskSource.Name)"
++        $taskRelativeSource = [IO.Path]::GetRelativePath($taskRoot, $taskSource.FullName)
++        $taskRelativeObject = [IO.Path]::GetRelativePath($taskRoot, $taskObject)
++        & $Cxx @taskFlags -c $taskRelativeSource -o $taskRelativeObject
++        if ($LASTEXITCODE) { throw "Compilation failed: $($taskSource.Name)" }
++    }
++}
++$taskRelativeObjects = @($taskObjects | ForEach-Object { [IO.Path]::GetRelativePath($taskRoot, $_) })
++& $Cxx @taskFlags solver/src/main.cpp @taskRelativeObjects -o "build/$OutputName.exe"
++if ($LASTEXITCODE) { throw 'Linking nest failed' }
++if (-not $SkipTests) {
++    $taskRootDefine = '-DNEST_ROOT="."'
++    & $Cxx @taskFlags $taskRootDefine solver/tests/test_main.cpp @taskRelativeObjects -o build/nest_tests.exe
++    if ($LASTEXITCODE) { throw 'Linking nest_tests failed' }
++}
++$taskPthread = Join-Path (Split-Path -Parent $Cxx) 'libwinpthread-1.dll'
++if (Test-Path $taskPthread) { Copy-Item -LiteralPath $taskPthread -Destination $taskBuild -Force }
++Write-Host "Built $taskBuild/$OutputName.exe"
+--- a/scripts/build.ps1
++++ b/scripts/build.ps1
+@@ -1,13 +1,13 @@
+-# Configure + build Release into build/. Idempotent; works from any cwd.
+-$ErrorActionPreference = 'Stop'
+-$Root = Split-Path -Parent $PSScriptRoot
+-$Clion = 'C:/Program Files/JetBrains/CLion 2026.2.4.1/bin'
+-$env:PATH = "$Clion/mingw/bin;$Clion/cmake/win/x64/bin;$Clion/ninja/win/x64;$env:PATH"
+-$Cmake = "$Clion/cmake/win/x64/bin/cmake.exe"
+-$Obj = Join-Path $Root 'build/cmake'
+-& $Cmake -S $Root -B $Obj -G Ninja -DCMAKE_BUILD_TYPE=Release `
+-    -DCMAKE_CXX_COMPILER="$Clion/mingw/bin/g++.exe" -DCMAKE_MAKE_PROGRAM="$Clion/ninja/win/x64/ninja.exe"
+-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+-& $Cmake --build $Obj --config Release
+-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+-Write-Host "Built: $Root/build/nest.exe, $Root/build/nest_tests.exe"
++# Configure + build Release into build/. Idempotent; works from any cwd.
++$ErrorActionPreference = 'Stop'
++$Root = Split-Path -Parent $PSScriptRoot
++$Clion = 'C:/Program Files/JetBrains/CLion 2026.2.4.1/bin'
++$env:PATH = "$Clion/mingw/bin;$Clion/cmake/win/x64/bin;$Clion/ninja/win/x64;$env:PATH"
++$Cmake = "$Clion/cmake/win/x64/bin/cmake.exe"
++$Obj = Join-Path $Root 'build/cmake'
++& $Cmake -S $Root -B $Obj -G Ninja -DCMAKE_BUILD_TYPE=Release `
++    -DCMAKE_CXX_COMPILER="$Clion/mingw/bin/g++.exe" -DCMAKE_MAKE_PROGRAM="$Clion/ninja/win/x64/ninja.exe"
++if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
++& $Cmake --build $Obj --config Release
++if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
++Write-Host "Built: $Root/build/nest.exe, $Root/build/nest_tests.exe"
+--- /dev/null
++++ b/scripts/python.ps1
+@@ -0,0 +1,20 @@
++# Run repository tooling with the local dependencies, without installing into system Python.
++# No param block: forward Python flags such as -m and -o without parameter binding.
++# Pass a literal separator in an array, e.g. @('tools/bench.py','--all','--','--threads','4').
++$taskForward = @($args)
++$taskWorkspace = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
++$taskPackages = Join-Path $taskWorkspace 'setup/python-packages'
++if (-not (Test-Path -LiteralPath $taskPackages)) {
++    $taskPackages = Join-Path (Split-Path -Parent $taskWorkspace) 'setup/python-packages'
++}
++if (Test-Path $taskPackages) { $env:PYTHONPATH = "$taskPackages;$env:PYTHONPATH" }
++$taskPython = Get-Command python.exe -ErrorAction SilentlyContinue
++if ($taskPython) { & $taskPython.Source @taskForward }
++else {
++    $taskRuntime = Get-ChildItem 'C:/Program Files/WindowsApps' -Directory -Filter 'OpenAI.CodexPrimaryRuntime*' |
++        Sort-Object Name -Descending | Where-Object { Test-Path "$($_.FullName)/dependencies/python/python.exe" } |
++        Select-Object -First 1
++    if (-not $taskRuntime) { throw 'Python not found. Install Python or add it to PATH.' }
++    & "$($taskRuntime.FullName)/dependencies/python/python.exe" @taskForward
++}
++exit $LASTEXITCODE
+--- /dev/null
++++ b/scripts/train-largefirst.ps1
+@@ -0,0 +1,17 @@
++param(
++    [ValidateSet('train','holdout','all')][string]$Group = 'train',
++    [double]$Time = 20,
++    [int]$Jobs = 8,
++    [int]$Threads = 2,
++    [string[]]$Configs = @('contact','large25','large50'),
++    [string]$Output = ''
++)
++$ErrorActionPreference = 'Stop'
++$taskRoot = Split-Path -Parent $PSScriptRoot
++if (-not $Output) { $Output = Join-Path $taskRoot "runs/largefirst_20261213/$Group" }
++$taskArgs = @("$taskRoot/tools/experiment.py", '--solver', "$taskRoot/build/nest_largefirst.exe",
++    '--split', "$taskRoot/research/largefirst_split_20261213.json", '--group', $Group, '--time', "$Time",
++    '--sheet-size', '6000', '1500', '--jobs', "$Jobs", '--threads', "$Threads", '--output', $Output,
++    '--configs') + $Configs
++& "$PSScriptRoot/python.ps1" @taskArgs
++exit $LASTEXITCODE
+--- /dev/null
++++ b/scripts/train-round2.ps1
+@@ -0,0 +1,16 @@
++param(
++    [ValidateSet('train','holdout','all')][string]$Group = 'train',
++    [double]$Time = 60,
++    [string[]]$Configs = @('baseline','contact'),
++    [int]$Jobs = 4,
++    [int]$Threads = 4,
++    [string]$Output = ''
++)
++$ErrorActionPreference = 'Stop'
++$taskRoot = Split-Path -Parent $PSScriptRoot
++if (-not $Output) { $Output = Join-Path $taskRoot ("runs/round2_" + (Get-Date -Format 'yyyyMMdd-HHmmss') + "_$Group") }
++$taskArgs = @("$taskRoot/tools/experiment.py", '--solver', "$taskRoot/build/nest_contact.exe",
++    '--split', "$taskRoot/research/round2_split.json", '--group', $Group, '--time', "$Time",
++    '--sheet-size', '6000', '1500', '--jobs', "$Jobs", '--threads', "$Threads", '--output', $Output, '--configs') + $Configs
++& "$PSScriptRoot/python.ps1" @taskArgs
++exit $LASTEXITCODE
+--- /dev/null
++++ b/scripts/train.ps1
+@@ -0,0 +1,19 @@
++# Offline heuristic experiments. The solver itself never reads saved layouts unless --resume is explicit.
++param(
++    [ValidateSet('train', 'holdout', 'all')][string]$Group = 'train',
++    [double]$Time = 20,
++    [int]$Sample = 50,
++    [int]$Jobs = 4,
++    [int]$Threads = 4,
++    [string]$Data = '',
++    [string[]]$Configs = @('baseline', 'jitter035', 'jitter070', 'sorted', 'free_rot'),
++    [string]$Output = ''
++)
++$ErrorActionPreference = 'Stop'
++$taskRoot = Split-Path -Parent $PSScriptRoot
++if (-not $Output) { $Output = Join-Path $taskRoot ("runs/experiment_" + (Get-Date -Format 'yyyyMMdd-HHmmss') + "_$Group") }
++$taskArgs = @("$taskRoot/tools/experiment.py", '--group', $Group, '--time', "$Time", '--sample', "$Sample",
++    '--sheet-size', '6000', '1500', '--jobs', "$Jobs", '--threads', "$Threads", '--output', $Output, '--configs') + $Configs
++if ($Data) { $taskArgs += @('--data', $Data) }
++& "$PSScriptRoot/python.ps1" @taskArgs
++exit $LASTEXITCODE
+--- a/README.md
++++ b/README.md
+@@ -1,10 +1,13 @@
+ # Fabric nesting solver — IT Hackathon 2026 (qualifier)
++
++Continued experiments in the `Thuật toán` bundle: [NFP contact results and commands](docs/ROUND2_TRAINING.md).
++The candidate is `--variants 32 --param startSort=1 --param contactSamples=2` using `build/nest_contact.exe`.
+ 
+ Places as many complete sets of polygon/circle pieces as possible on a 6000 × 1500 mm sheet,
+ with free rotation, no flipping and a 1 mm gap between every pair of pieces.
+ C++17 core solver plus Python tooling (checker, benchmark, visualisation).
+ 
+-Results on the 1000 training files: 100 % valid, mean n = 18.37 sets, mean n/ub_gap = 0.826,
++Leader's original benchmark on the 1000 training files: 100 % valid, mean n = 18.37 sets, mean n/ub_gap = 0.826,
+ ≤ 58 s per file — see [docs/results.md](docs/results.md).
+ 
+ ## Build
+@@ -48,6 +51,33 @@
+ 
+ The training data goes in `data/raw/train/` (not in the repo).
+ 
++## Experiments on this machine (2026-12-12)
++
++The 1000 official training inputs are now in `data/raw/train/`. A portable toolchain and Python
++packages are in `../setup/`. Build without CLion/CMake using `./scripts/build-portable.ps1`.
++See [the experiment report](docs/EXPERIMENTS_20261212.md) for measured results and limitations.
++
++The candidate `--order-jitter 0.35` adds seeded type-priority diversification to the original
++NFP-BLF portfolio, followed by the existing strip-shrink/GLS search. `0` keeps the original
++search. `--variants N` changes the portfolio size (default 16).
++
++```powershell
++# One fresh solve, within the contest's 120-second limit:
++build/nest.exe data/raw/train/set_000000.json out.json --time 120 --threads 16 --order-jitter 0.35
++# Offline only: validate and retain out.json, then try another seed; never overwrite it with fewer sets:
++build/nest.exe data/raw/train/set_000000.json out.json --time 120 --threads 16 --order-jitter 0.35 --seed 2 --resume
++# Compare five generic heuristics on a fixed 50-file tuning sample:
++./scripts/train.ps1
++# Independently evaluate the selected configuration on 50 disjoint holdout files:
++./scripts/train.ps1 -Group holdout -Configs baseline,jitter035
++```
++
++`train.ps1` uses 4 processes × 4 solver threads by default on this 16-thread machine. Every output
++is checked with `tools/checker.py`. `-Output <existing-directory>` resumes interrupted experiments
++only when executable, inputs and flags match. Each directory contains CSV results, logs, a ranking
++by total WA, and an offline `best/` archive. That archive is never a solver input or a contest
++submission; submit a fresh layout computed from the supplied input. No network is used during solving.
++
+ ## Documentation
+ 
+ - [docs/SPEC.md](docs/SPEC.md) — problem and architecture (Vietnamese)
+--- a/filemap.md
++++ b/filemap.md
+@@ -1,4 +1,25 @@
+ # filemap
++
++- `scripts/train-largefirst.ps1`, `research/largefirst_split_20261213.json` — 500 tuning and 500 evaluation inputs for alternating large pieces first, deferred small-piece filling
++- `tools/finish_largefirst.py` — finish the active authorized batch, lock the tuning winner before holdout, and save validated best results/report
++- `build/nest_largefirst.exe` — experimental binary with `--large-first <area ratio>` and `--large-batch <copies per type per cycle>`; current recommended binaries kept separately
++- `research/report_largefirst.py`, `docs/LARGE_FIRST_20261213.md`, `runs/largefirst_20261213/` — measured large-first experiments and report
++- `research/render_largefirst.py`, `research/visuals/largefirst_*` — actual positive-case comparisons, drawn from validated measured layouts
++- `runs/largefirst_20261213/largefirst_new_records.json`, `research/changes_largefirst.patch` — per-case attribution and code handoff patch relative to the untouched leader archive
++
++- `tools/audit_dimensions.py`, `runs/fabric_dimension_audit_20261213.json`, `docs/FABRIC_DIMENSION_AUDIT_20261213.md` — canonical dimensions/hash audit and revalidation of 1,204 saved layouts with the untouched leader checker
++- `tools/tests/test_dimension_guard.py` — training refuses a changed sheet before executing the solver and leaves inputs unchanged
++
++- `research/render_contact_example.py`, `research/visuals/nfp_contact_set_000835*` — actual leader/contact holdout layouts (11 vs 12 complete sets), PNG/SVG previews and checker reports
++
++- `../README.md`, `../kiem_tra_ban_sao.json` — new bundle structure and verification of the untouched leader archive, source, samples and rule images
++- `scripts/train-round2.ps1`, `research/round2_split.json` — continued experiments on 50 new tuning and 50 new holdout inputs
++- `research/report_round2.py`, `docs/ROUND2_TRAINING.md`, `runs/round2_summary.json` — continued-experiment results generated from measured CSVs
++- `research/changes_round2.patch`, `research/round2_production_sample.json` — code handoff patch and fixed two-input 16-thread/120-second smoke sample
++- `../Chay.ps1` — run the NFP contact configuration and check the output
++- `solver/src/opt/gls` — optional NFP contact projections clipped to inner-fit bounds, followed by original geometry collision checks
++- `solver/src/opt/explore` — optional independent heterogeneous workers and stagnation restarts, retaining the validated incumbent
++- `solver/src/place/blf` — optional mixed short-block and individual-copy orderings in expanded portfolios
+ 
+ - `README.md` — build/run/check instructions, headline results (public face of the repo)
+ - `CLAUDE.md` — commands and rules for agents
+@@ -16,6 +37,18 @@
+ - `tools/` — Python checker, stats, bench, viz, tests
+ - `scripts/` — build and helper scripts
+ - `scripts/build.ps1` — configure + build Release (Ninja, CLion MinGW) into `build/`
++- `scripts/build-portable.ps1` — incremental direct g++ build with a supplied/portable compiler; no CLion or CMake required
++- `scripts/python.ps1` — run Python tooling using local workspace dependencies
++- `scripts/train.ps1` — run/resume offline tuning, holdout or full-dataset experiments
++- `tools/experiment.py` — fixed disjoint samples, generic heuristic configurations, checkpoints verified against executable/data/options, ranking by WA
++- `tools/keep_best.py` — revalidated offline best-layout archive across runs; never read by the solver
++- `tools/tests/test_solver_resume.py`, `tools/tests/test_keep_best.py` — incumbent/input preservation and archive validation regressions
++- `docs/EXPERIMENTS_20261212.md` — local experiment results, limitations, recommended commands
++- `research/selected_120.json` — deterministic 10-input subsample of holdout for the 120-second smoke benchmark; experiment selection only
++- `research/report_20261212.py` — generate the local experiment report from measured CSVs
++- `research/render_comparison.py`, `research/comparison_set_000750.png` — actual-layout preview comparing 8 and 9 complete sets
++- `research/baseline_set_000750.svg`, `research/best_set_000750.svg` — vector previews of the measured layouts
++- `research/changes_20261212.patch` — source/text changes relative to the original project archive for review and handoff
+ - `CMakeLists.txt` — targets `nest`, `nest_tests`, static lib `clipper2`; binaries + `libwinpthread-1.dll` to `build/`
+ - `solver/src/main.cpp` — CLI entry: phase 1 portfolio → validated publish → phase 2 `opt::improve` (strict validate before each write), watchdog, summary line
+ - `solver/src/geom/` — vec, polygon ops (area, centroid, distance, point-in-polygon), safe miter offset + outward simplification (`offset`), inscribed poles
+--- a/docs/AI_USAGE.md
++++ b/docs/AI_USAGE.md
+@@ -4,3 +4,7 @@
+ |---|---|---|---|
+ | 2026-12-08 | Claude Code (Claude Opus 5.5) | planning + scaffold | project setup |
+ | 2026-12-08 | Claude Code (Claude Opus 5.5, subagents) | solver C++ (geom, collide, validate, place, opt), Python tooling, docs | implementation under human-approved plan; outputs reviewed and benchmarked |
++| 2026-12-12 | OpenAI Codex | seeded type-priority diversification, portable build, validated offline resume/archive, experiment tooling/tests/docs | local training/holdout experiments against the original solver; every saved layout checked against the contest rules |
++| 2026-12-12 | OpenAI Codex | continued experiments: mixed block/item orders, independent workers, stagnation restarts, NFP contact projection moves, Unicode file paths | new disjoint train/holdout samples, comparison to original leader executable at equal budgets; exact geometry validation |
++| 2026-12-13 | OpenAI Codex | fabric-dimension audit and training entrypoint guards | verified 1,000 canonical input hashes and dimensions, rechecked 1,204 layouts with the untouched leader checker, reject changed sheet sizes without modifying inputs |
++| 2026-12-13 | OpenAI Codex | large-first alternating order experiments requested by user | cyclic large-piece ordering with small pieces deferred to fill earlier holes; fixed 500/500 split of the unchanged 1,000 official inputs, equal-time comparisons, geometry validation and multiset/order tests |
+--- /dev/null
++++ b/docs/FABRIC_DIMENSION_AUDIT_20261213.md
+@@ -0,0 +1,50 @@
++# Kiểm tra kích thước vải ngày 13/12/2026
++
++**Kết luận: dữ liệu train và kết quả so sánh vẫn dùng đúng vải 6.000 × 1.500 mm của đề và leader, diện tích 9.000.000 mm². Không phát hiện thay đổi kích thước, nên không cần train lại vì lý do này.**
++
++## Đã đối chiếu
++
++- Đủ 1.000 JSON trong ZIP dataset chính thức được lưu tại `D:\Hackathon\setup\dataset.zip`: tất cả có `L=6000`, `W=1500`.
++- 1.000 JSON tại thư mục dữ liệu dùng cho đối chứng leader và 1.000 JSON tại `phat_trien/data/raw/train` khớp ZIP từng byte qua SHA-256. Như vậy cả kích thước vải, đỉnh mảnh và quantity đều được giữ nguyên.
++- 422 mã băm input ghi trong 11 file metadata của các lượt chạy khớp dữ liệu gốc. Một số lượt cũ chưa ghi mã băm; metadata riêng của các lượt đó không chứng minh được nội dung quá khứ. Kiểm tra lại đầu ra dưới đây dùng dữ liệu gốc, không dựa vào việc tin metadata.
++- Checker được lấy từ `leader_goc/ithackathon2026-fabric-nesting-main/tools/checker.py` và đối chiếu từng byte với ZIP code gốc của leader.
++
++## Kiểm tra lại kết quả bằng dữ liệu và checker gốc
++
++| Nhóm lời giải | Số lần kiểm tra | Hợp lệ | Số bộ khớp kết quả đã lưu |
++|---|---:|---:|---:|
++| Kho best | 1.000 | 1.000 | 1.000 |
++| Leader và NFP contact: 50 file train, mỗi bản 50 file | 100 | 100 | 100 |
++| Leader và NFP contact: 50 file holdout, mỗi bản 50 file | 100 | 100 | 100 |
++| Leader và NFP contact: 2 file ở 120 giây, mỗi bản 2 file | 4 | 4 | 4 |
++| **Tổng** | **1.204** | **1.204** | **1.204** |
++
++Mỗi lần kiểm tra dùng input gốc 6.000 × 1.500 mm. Checker kiểm tra hình dạng sau xoay/dời, biên vải gốc, khe cắt và đủ bộ; không nới kích thước vải. Vì số bộ và tính hợp lệ được giữ nguyên, kết quả so sánh 60 giây của đợt trước vẫn có hiệu lực trên kích thước gốc.
++
++Chi tiết từng file: [fabric_dimension_audit_20261213.json](../runs/fabric_dimension_audit_20261213.json).
++
++## Vì sao trong code có 3 × L?
++
++Cả mã nguồn leader và bản phát triển đều đã có vùng tìm kiếm tạm `3L × W`, tức 18.000 × 1.500 mm với dữ liệu này. Nó dùng để dựng một phương án chưa vừa rồi nén lại. Giá trị này không gán lại `pr.L` hay `pr.W` của bài toán.
++
++- [Parser của leader](../../leader_goc/ithackathon2026-fabric-nesting-main/solver/src/io/problem.cpp) và [parser phát triển](../solver/src/io/problem.cpp) đọc `L`, `W` trực tiếp từ JSON.
++- [Vùng tạm trong mã gốc](../../leader_goc/ithackathon2026-fabric-nesting-main/solver/src/place/blf.hpp) và [vùng tạm trong bản phát triển](../solver/src/place/blf.hpp) đều có hệ số 3 từ trước.
++- [Phase 1](../solver/src/place/portfolio.cpp) chỉ nhận bố cục khi chiều dài sử dụng `<= pr.L`.
++- [Phase 2](../solver/src/opt/explore.cpp) chỉ trả bố cục thành công khi đã nén xuống `<= L` gốc.
++- [Validator](../solver/src/validate/validate.cpp) và [bước xuất kết quả](../solver/src/main.cpp) kiểm tra theo `pr` gốc. Các file validator không thay đổi so với leader.
++
++Các kích thước nhỏ trong unit test là dữ liệu kiểm thử logic, không phải dataset train hay điểm benchmark. Phần vải trong hình minh họa cũng được vẽ theo `L`, `W` lấy từ JSON gốc; thu/phóng ảnh không đổi đơn vị mm của bố cục.
++
++## Chốt bảo vệ cho các lần chạy tiếp
++
++- `scripts/train.ps1` và `scripts/train-round2.ps1` luôn truyền `--sheet-size 6000 1500`.
++- `tools/experiment.py` kiểm tra tất cả input trước khi chạy solver. Nếu khác kích thước, chương trình dừng; không sửa input và không tự thay kích thước.
++- `Chay.ps1` cũng từ chối input có kích thước khác 6.000 × 1.500 mm.
++- Metadata của lượt chạy mới ghi rõ kích thước vải theo từng input. Hai kiểm thử về chặn sai kích thước đều qua.
++- Solver lõi tiếp tục đọc kích thước từ input để giữ tính tổng quát và phục vụ unit test; thuật toán chỉ tìm cách xoay và di chuyển mảnh, không co giãn vải hay mảnh.
++
++Chạy lại cuộc kiểm tra:
++
++```powershell
++.\scripts\python.ps1 tools/audit_dimensions.py
++```
+--- /dev/null
++++ b/research/largefirst_split_20261213.json
+@@ -0,0 +1,1008 @@
++{
++  "seed": 1313,
++  "train": [
++    "set_000000.json",
++    "set_000006.json",
++    "set_000009.json",
++    "set_000011.json",
++    "set_000012.json",
++    "set_000013.json",
++    "set_000014.json",
++    "set_000020.json",
++    "set_000021.json",
++    "set_000022.json",
++    "set_000027.json",
++    "set_000033.json",
++    "set_000034.json",
++    "set_000035.json",
++    "set_000037.json",
++    "set_000038.json",
++    "set_000042.json",
++    "set_000043.json",
++    "set_000044.json",
++    "set_000048.json",
++    "set_000049.json",
++    "set_000050.json",
++    "set_000051.json",
++    "set_000055.json",
++    "set_000060.json",
++    "set_000063.json",
++    "set_000066.json",
++    "set_000067.json",
++    "set_000068.json",
++    "set_000069.json",
++    "set_000074.json",
++    "set_000077.json",
++    "set_000081.json",
++    "set_000083.json",
++    "set_000084.json",
++    "set_000086.json",
++    "set_000087.json",
++    "set_000092.json",
++    "set_000094.json",
++    "set_000097.json",
++    "set_000098.json",
++    "set_000099.json",
++    "set_000102.json",
++    "set_000103.json",
++    "set_000105.json",
++    "set_000106.json",
++    "set_000108.json",
++    "set_000110.json",
++    "set_000112.json",
++    "set_000113.json",
++    "set_000114.json",
++    "set_000117.json",
++    "set_000118.json",
++    "set_000119.json",
++    "set_000122.json",
++    "set_000130.json",
++    "set_000131.json",
++    "set_000132.json",
++    "set_000134.json",
++    "set_000135.json",
++    "set_000138.json",
++    "set_000145.json",
++    "set_000146.json",
++    "set_000148.json",
++    "set_000150.json",
++    "set_000152.json",
++    "set_000153.json",
++    "set_000154.json",
++    "set_000155.json",
++    "set_000156.json",
++    "set_000157.json",
++    "set_000160.json",
++    "set_000161.json",
++    "set_000164.json",
++    "set_000165.json",
++    "set_000170.json",
++    "set_000173.json",
++    "set_000176.json",
++    "set_000177.json",
++    "set_000178.json",
++    "set_000179.json",
++    "set_000180.json",
++    "set_000181.json",
++    "set_000185.json",
++    "set_000188.json",
++    "set_000190.json",
++    "set_000192.json",
++    "set_000193.json",
++    "set_000194.json",
++    "set_000195.json",
++    "set_000199.json",
++    "set_000200.json",
++    "set_000203.json",
++    "set_000206.json",
++    "set_000208.json",
++    "set_000209.json",
++    "set_000212.json",
++    "set_000215.json",
++    "set_000216.json",
++    "set_000218.json",
++    "set_000219.json",
++    "set_000220.json",
++    "set_000223.json",
++    "set_000224.json",
++    "set_000228.json",
++    "set_000229.json",
++    "set_000231.json",
++    "set_000233.json",
++    "set_000234.json",
++    "set_000236.json",
++    "set_000239.json",
++    "set_000240.json",
++    "set_000241.json",
++    "set_000245.json",
++    "set_000251.json",
++    "set_000252.json",
++    "set_000256.json",
++    "set_000261.json",
++    "set_000264.json",
++    "set_000265.json",
++    "set_000269.json",
++    "set_000271.json",
++    "set_000272.json",
++    "set_000274.json",
++    "set_000276.json",
++    "set_000278.json",
++    "set_000281.json",
++    "set_000282.json",
++    "set_000283.json",
++    "set_000284.json",
++    "set_000285.json",
++    "set_000286.json",
++    "set_000288.json",
++    "set_000292.json",
++    "set_000293.json",
++    "set_000294.json",
++    "set_000295.json",
++    "set_000299.json",
++    "set_000301.json",
++    "set_000302.json",
++    "set_000304.json",
++    "set_000308.json",
++    "set_000310.json",
++    "set_000311.json",
++    "set_000315.json",
++    "set_000317.json",
++    "set_000318.json",
++    "set_000319.json",
++    "set_000322.json",
++    "set_000325.json",
++    "set_000326.json",
++    "set_000327.json",
++    "set_000329.json",
++    "set_000331.json",
++    "set_000333.json",
++    "set_000334.json",
++    "set_000338.json",
++    "set_000339.json",
++    "set_000341.json",
++    "set_000350.json",
++    "set_000352.json",
++    "set_000354.json",
++    "set_000355.json",
++    "set_000356.json",
++    "set_000358.json",
++    "set_000360.json",
++    "set_000363.json",
++    "set_000366.json",
++    "set_000367.json",
++    "set_000369.json",
++    "set_000370.json",
++    "set_000371.json",
++    "set_000372.json",
++    "set_000373.json",
++    "set_000374.json",
++    "set_000375.json",
++    "set_000377.json",
++    "set_000379.json",
++    "set_000382.json",
++    "set_000383.json",
++    "set_000386.json",
++    "set_000388.json",
++    "set_000389.json",
++    "set_000392.json",
++    "set_000394.json",
++    "set_000395.json",
++    "set_000396.json",
++    "set_000398.json",
++    "set_000402.json",
++    "set_000404.json",
++    "set_000405.json",
++    "set_000406.json",
++    "set_000409.json",
++    "set_000411.json",
++    "set_000415.json",
++    "set_000416.json",
++    "set_000418.json",
++    "set_000422.json",
++    "set_000423.json",
++    "set_000424.json",
++    "set_000425.json",
++    "set_000426.json",
++    "set_000429.json",
++    "set_000430.json",
++    "set_000433.json",
++    "set_000434.json",
++    "set_000435.json",
++    "set_000436.json",
++    "set_000438.json",
++    "set_000441.json",
++    "set_000442.json",
++    "set_000443.json",
++    "set_000445.json",
++    "set_000446.json",
++    "set_000449.json",
++    "set_000451.json",
++    "set_000452.json",
++    "set_000455.json",
++    "set_000457.json",
++    "set_000459.json",
++    "set_000460.json",
++    "set_000463.json",
++    "set_000464.json",
++    "set_000468.json",
++    "set_000469.json",
++    "set_000470.json",
++    "set_000471.json",
++    "set_000478.json",
++    "set_000481.json",
++    "set_000484.json",
++    "set_000489.json",
++    "set_000490.json",
++    "set_000492.json",
++    "set_000493.json",
++    "set_000494.json",
++    "set_000495.json",
++    "set_000499.json",
++    "set_000500.json",
++    "set_000501.json",
++    "set_000503.json",
++    "set_000506.json",
++    "set_000507.json",
++    "set_000508.json",
++    "set_000509.json",
++    "set_000510.json",
++    "set_000511.json",
++    "set_000513.json",
++    "set_000515.json",
++    "set_000517.json",
++    "set_000519.json",
++    "set_000520.json",
++    "set_000522.json",
++    "set_000523.json",
++    "set_000524.json",
++    "set_000525.json",
++    "set_000527.json",
++    "set_000528.json",
++    "set_000529.json",
++    "set_000532.json",
++    "set_000534.json",
++    "set_000536.json",
++    "set_000537.json",
++    "set_000539.json",
++    "set_000542.json",
++    "set_000544.json",
++    "set_000546.json",
++    "set_000547.json",
++    "set_000549.json",
++    "set_000551.json",
++    "set_000552.json",
++    "set_000553.json",
++    "set_000554.json",
++    "set_000556.json",
++    "set_000557.json",
++    "set_000558.json",
++    "set_000562.json",
++    "set_000563.json",
++    "set_000564.json",
++    "set_000568.json",
++    "set_000570.json",
++    "set_000572.json",
++    "set_000576.json",
++    "set_000577.json",
++    "set_000580.json",
++    "set_000581.json",
++    "set_000582.json",
++    "set_000583.json",
++    "set_000586.json",
++    "set_000588.json",
++    "set_000590.json",
++    "set_000591.json",
++    "set_000594.json",
++    "set_000596.json",
++    "set_000599.json",
++    "set_000602.json",
++    "set_000605.json",
++    "set_000606.json",
++    "set_000609.json",
++    "set_000610.json",
++    "set_000612.json",
++    "set_000613.json",
++    "set_000614.json",
++    "set_000618.json",
++    "set_000619.json",
++    "set_000620.json",
++    "set_000622.json",
++    "set_000628.json",
++    "set_000630.json",
++    "set_000633.json",
++    "set_000636.json",
++    "set_000638.json",
++    "set_000639.json",
++    "set_000640.json",
++    "set_000646.json",
++    "set_000647.json",
++    "set_000649.json",
++    "set_000650.json",
++    "set_000652.json",
++    "set_000655.json",
++    "set_000659.json",
++    "set_000665.json",
++    "set_000666.json",
++    "set_000667.json",
++    "set_000669.json",
++    "set_000670.json",
++    "set_000672.json",
++    "set_000673.json",
++    "set_000674.json",
++    "set_000675.json",
++    "set_000677.json",
++    "set_000678.json",
++    "set_000679.json",
++    "set_000680.json",
++    "set_000681.json",
++    "set_000689.json",
++    "set_000692.json",
++    "set_000697.json",
++    "set_000698.json",
++    "set_000700.json",
++    "set_000701.json",
++    "set_000703.json",
++    "set_000704.json",
++    "set_000709.json",
++    "set_000711.json",
++    "set_000713.json",
++    "set_000715.json",
++    "set_000718.json",
++    "set_000720.json",
++    "set_000722.json",
++    "set_000724.json",
++    "set_000725.json",
++    "set_000726.json",
++    "set_000728.json",
++    "set_000729.json",
++    "set_000730.json",
++    "set_000731.json",
++    "set_000732.json",
++    "set_000733.json",
++    "set_000735.json",
++    "set_000738.json",
++    "set_000739.json",
++    "set_000740.json",
++    "set_000741.json",
++    "set_000743.json",
++    "set_000745.json",
++    "set_000746.json",
++    "set_000747.json",
++    "set_000748.json",
++    "set_000749.json",
++    "set_000751.json",
++    "set_000752.json",
++    "set_000753.json",
++    "set_000755.json",
++    "set_000759.json",
++    "set_000761.json",
++    "set_000762.json",
++    "set_000763.json",
++    "set_000765.json",
++    "set_000766.json",
++    "set_000767.json",
++    "set_000769.json",
++    "set_000771.json",
++    "set_000772.json",
++    "set_000774.json",
++    "set_000776.json",
++    "set_000777.json",
++    "set_000778.json",
++    "set_000779.json",
++    "set_000780.json",
++    "set_000781.json",
++    "set_000782.json",
++    "set_000787.json",
++    "set_000789.json",
++    "set_000790.json",
++    "set_000791.json",
++    "set_000793.json",
++    "set_000796.json",
++    "set_000798.json",
++    "set_000800.json",
++    "set_000801.json",
++    "set_000803.json",
++    "set_000807.json",
++    "set_000808.json",
++    "set_000810.json",
++    "set_000811.json",
++    "set_000814.json",
++    "set_000815.json",
++    "set_000817.json",
++    "set_000820.json",
++    "set_000822.json",
++    "set_000823.json",
++    "set_000825.json",
++    "set_000826.json",
++    "set_000827.json",
++    "set_000831.json",
++    "set_000832.json",
++    "set_000834.json",
++    "set_000837.json",
++    "set_000838.json",
++    "set_000841.json",
++    "set_000842.json",
++    "set_000843.json",
++    "set_000844.json",
++    "set_000848.json",
++    "set_000849.json",
++    "set_000850.json",
++    "set_000852.json",
++    "set_000856.json",
++    "set_000859.json",
++    "set_000862.json",
++    "set_000865.json",
++    "set_000866.json",
++    "set_000867.json",
++    "set_000869.json",
++    "set_000870.json",
++    "set_000872.json",
++    "set_000874.json",
++    "set_000876.json",
++    "set_000878.json",
++    "set_000879.json",
++    "set_000880.json",
++    "set_000882.json",
++    "set_000883.json",
++    "set_000887.json",
++    "set_000888.json",
++    "set_000889.json",
++    "set_000890.json",
++    "set_000891.json",
++    "set_000896.json",
++    "set_000899.json",
++    "set_000903.json",
++    "set_000906.json",
++    "set_000907.json",
++    "set_000910.json",
++    "set_000915.json",
++    "set_000917.json",
++    "set_000921.json",
++    "set_000922.json",
++    "set_000924.json",
++    "set_000925.json",
++    "set_000927.json",
++    "set_000929.json",
++    "set_000933.json",
++    "set_000935.json",
++    "set_000936.json",
++    "set_000937.json",
++    "set_000939.json",
++    "set_000940.json",
++    "set_000941.json",
++    "set_000942.json",
++    "set_000943.json",
++    "set_000944.json",
++    "set_000946.json",
++    "set_000947.json",
++    "set_000948.json",
++    "set_000949.json",
++    "set_000954.json",
++    "set_000955.json",
++    "set_000956.json",
++    "set_000957.json",
++    "set_000958.json",
++    "set_000960.json",
++    "set_000968.json",
++    "set_000969.json",
++    "set_000971.json",
++    "set_000975.json",
++    "set_000976.json",
++    "set_000977.json",
++    "set_000978.json",
++    "set_000980.json",
++    "set_000981.json",
++    "set_000983.json",
++    "set_000986.json",
++    "set_000987.json",
++    "set_000988.json",
++    "set_000990.json",
++    "set_000994.json",
++    "set_000995.json",
++    "set_000996.json",
++    "set_000999.json"
++  ],
++  "holdout": [
++    "set_000001.json",
++    "set_000002.json",
++    "set_000003.json",
++    "set_000004.json",
++    "set_000005.json",
++    "set_000007.json",
++    "set_000008.json",
++    "set_000010.json",
++    "set_000015.json",
++    "set_000016.json",
++    "set_000017.json",
++    "set_000018.json",
++    "set_000019.json",
++    "set_000023.json",
++    "set_000024.json",
++    "set_000025.json",
++    "set_000026.json",
++    "set_000028.json",
++    "set_000029.json",
++    "set_000030.json",
++    "set_000031.json",
++    "set_000032.json",
++    "set_000036.json",
++    "set_000039.json",
++    "set_000040.json",
++    "set_000041.json",
++    "set_000045.json",
++    "set_000046.json",
++    "set_000047.json",
++    "set_000052.json",
++    "set_000053.json",
++    "set_000054.json",
++    "set_000056.json",
++    "set_000057.json",
++    "set_000058.json",
++    "set_000059.json",
++    "set_000061.json",
++    "set_000062.json",
++    "set_000064.json",
++    "set_000065.json",
++    "set_000070.json",
++    "set_000071.json",
++    "set_000072.json",
++    "set_000073.json",
++    "set_000075.json",
++    "set_000076.json",
++    "set_000078.json",
++    "set_000079.json",
++    "set_000080.json",
++    "set_000082.json",
++    "set_000085.json",
++    "set_000088.json",
++    "set_000089.json",
++    "set_000090.json",
++    "set_000091.json",
++    "set_000093.json",
++    "set_000095.json",
++    "set_000096.json",
++    "set_000100.json",
++    "set_000101.json",
++    "set_000104.json",
++    "set_000107.json",
++    "set_000109.json",
++    "set_000111.json",
++    "set_000115.json",
++    "set_000116.json",
++    "set_000120.json",
++    "set_000121.json",
++    "set_000123.json",
++    "set_000124.json",
++    "set_000125.json",
++    "set_000126.json",
++    "set_000127.json",
++    "set_000128.json",
++    "set_000129.json",
++    "set_000133.json",
++    "set_000136.json",
++    "set_000137.json",
++    "set_000139.json",
++    "set_000140.json",
++    "set_000141.json",
++    "set_000142.json",
++    "set_000143.json",
++    "set_000144.json",
++    "set_000147.json",
++    "set_000149.json",
++    "set_000151.json",
++    "set_000158.json",
++    "set_000159.json",
++    "set_000162.json",
++    "set_000163.json",
++    "set_000166.json",
++    "set_000167.json",
++    "set_000168.json",
++    "set_000169.json",
++    "set_000171.json",
++    "set_000172.json",
++    "set_000174.json",
++    "set_000175.json",
++    "set_000182.json",
++    "set_000183.json",
++    "set_000184.json",
++    "set_000186.json",
++    "set_000187.json",
++    "set_000189.json",
++    "set_000191.json",
++    "set_000196.json",
++    "set_000197.json",
++    "set_000198.json",
++    "set_000201.json",
++    "set_000202.json",
++    "set_000204.json",
++    "set_000205.json",
++    "set_000207.json",
++    "set_000210.json",
++    "set_000211.json",
++    "set_000213.json",
++    "set_000214.json",
++    "set_000217.json",
++    "set_000221.json",
++    "set_000222.json",
++    "set_000225.json",
++    "set_000226.json",
++    "set_000227.json",
++    "set_000230.json",
++    "set_000232.json",
++    "set_000235.json",
++    "set_000237.json",
++    "set_000238.json",
++    "set_000242.json",
++    "set_000243.json",
++    "set_000244.json",
++    "set_000246.json",
++    "set_000247.json",
++    "set_000248.json",
++    "set_000249.json",
++    "set_000250.json",
++    "set_000253.json",
++    "set_000254.json",
++    "set_000255.json",
++    "set_000257.json",
++    "set_000258.json",
++    "set_000259.json",
++    "set_000260.json",
++    "set_000262.json",
++    "set_000263.json",
++    "set_000266.json",
++    "set_000267.json",
++    "set_000268.json",
++    "set_000270.json",
++    "set_000273.json",
++    "set_000275.json",
++    "set_000277.json",
++    "set_000279.json",
++    "set_000280.json",
++    "set_000287.json",
++    "set_000289.json",
++    "set_000290.json",
++    "set_000291.json",
++    "set_000296.json",
++    "set_000297.json",
++    "set_000298.json",
++    "set_000300.json",
++    "set_000303.json",
++    "set_000305.json",
++    "set_000306.json",
++    "set_000307.json",
++    "set_000309.json",
++    "set_000312.json",
++    "set_000313.json",
++    "set_000314.json",
++    "set_000316.json",
++    "set_000320.json",
++    "set_000321.json",
++    "set_000323.json",
++    "set_000324.json",
++    "set_000328.json",
++    "set_000330.json",
++    "set_000332.json",
++    "set_000335.json",
++    "set_000336.json",
++    "set_000337.json",
++    "set_000340.json",
++    "set_000342.json",
++    "set_000343.json",
++    "set_000344.json",
++    "set_000345.json",
++    "set_000346.json",
++    "set_000347.json",
++    "set_000348.json",
++    "set_000349.json",
++    "set_000351.json",
++    "set_000353.json",
++    "set_000357.json",
++    "set_000359.json",
++    "set_000361.json",
++    "set_000362.json",
++    "set_000364.json",
++    "set_000365.json",
++    "set_000368.json",
++    "set_000376.json",
++    "set_000378.json",
++    "set_000380.json",
++    "set_000381.json",
++    "set_000384.json",
++    "set_000385.json",
++    "set_000387.json",
++    "set_000390.json",
++    "set_000391.json",
++    "set_000393.json",
++    "set_000397.json",
++    "set_000399.json",
++    "set_000400.json",
++    "set_000401.json",
++    "set_000403.json",
++    "set_000407.json",
++    "set_000408.json",
++    "set_000410.json",
++    "set_000412.json",
++    "set_000413.json",
++    "set_000414.json",
++    "set_000417.json",
++    "set_000419.json",
++    "set_000420.json",
++    "set_000421.json",
++    "set_000427.json",
++    "set_000428.json",
++    "set_000431.json",
++    "set_000432.json",
++    "set_000437.json",
++    "set_000439.json",
++    "set_000440.json",
++    "set_000444.json",
++    "set_000447.json",
++    "set_000448.json",
++    "set_000450.json",
++    "set_000453.json",
++    "set_000454.json",
++    "set_000456.json",
++    "set_000458.json",
++    "set_000461.json",
++    "set_000462.json",
++    "set_000465.json",
++    "set_000466.json",
++    "set_000467.json",
++    "set_000472.json",
++    "set_000473.json",
++    "set_000474.json",
++    "set_000475.json",
++    "set_000476.json",
++    "set_000477.json",
++    "set_000479.json",
++    "set_000480.json",
++    "set_000482.json",
++    "set_000483.json",
++    "set_000485.json",
++    "set_000486.json",
++    "set_000487.json",
++    "set_000488.json",
++    "set_000491.json",
++    "set_000496.json",
++    "set_000497.json",
++    "set_000498.json",
++    "set_000502.json",
++    "set_000504.json",
++    "set_000505.json",
++    "set_000512.json",
++    "set_000514.json",
++    "set_000516.json",
++    "set_000518.json",
++    "set_000521.json",
++    "set_000526.json",
++    "set_000530.json",
++    "set_000531.json",
++    "set_000533.json",
++    "set_000535.json",
++    "set_000538.json",
++    "set_000540.json",
++    "set_000541.json",
++    "set_000543.json",
++    "set_000545.json",
++    "set_000548.json",
++    "set_000550.json",
++    "set_000555.json",
++    "set_000559.json",
++    "set_000560.json",
++    "set_000561.json",
++    "set_000565.json",
++    "set_000566.json",
++    "set_000567.json",
++    "set_000569.json",
++    "set_000571.json",
++    "set_000573.json",
++    "set_000574.json",
++    "set_000575.json",
++    "set_000578.json",
++    "set_000579.json",
++    "set_000584.json",
++    "set_000585.json",
++    "set_000587.json",
++    "set_000589.json",
++    "set_000592.json",
++    "set_000593.json",
++    "set_000595.json",
++    "set_000597.json",
++    "set_000598.json",
++    "set_000600.json",
++    "set_000601.json",
++    "set_000603.json",
++    "set_000604.json",
++    "set_000607.json",
++    "set_000608.json",
++    "set_000611.json",
++    "set_000615.json",
++    "set_000616.json",
++    "set_000617.json",
++    "set_000621.json",
++    "set_000623.json",
++    "set_000624.json",
++    "set_000625.json",
++    "set_000626.json",
++    "set_000627.json",
++    "set_000629.json",
++    "set_000631.json",
++    "set_000632.json",
++    "set_000634.json",
++    "set_000635.json",
++    "set_000637.json",
++    "set_000641.json",
++    "set_000642.json",
++    "set_000643.json",
++    "set_000644.json",
++    "set_000645.json",
++    "set_000648.json",
++    "set_000651.json",
++    "set_000653.json",
++    "set_000654.json",
++    "set_000656.json",
++    "set_000657.json",
++    "set_000658.json",
++    "set_000660.json",
++    "set_000661.json",
++    "set_000662.json",
++    "set_000663.json",
++    "set_000664.json",
++    "set_000668.json",
++    "set_000671.json",
++    "set_000676.json",
++    "set_000682.json",
++    "set_000683.json",
++    "set_000684.json",
++    "set_000685.json",
++    "set_000686.json",
++    "set_000687.json",
++    "set_000688.json",
++    "set_000690.json",
++    "set_000691.json",
++    "set_000693.json",
++    "set_000694.json",
++    "set_000695.json",
++    "set_000696.json",
++    "set_000699.json",
++    "set_000702.json",
++    "set_000705.json",
++    "set_000706.json",
++    "set_000707.json",
++    "set_000708.json",
++    "set_000710.json",
++    "set_000712.json",
++    "set_000714.json",
++    "set_000716.json",
++    "set_000717.json",
++    "set_000719.json",
++    "set_000721.json",
++    "set_000723.json",
++    "set_000727.json",
++    "set_000734.json",
++    "set_000736.json",
++    "set_000737.json",
++    "set_000742.json",
++    "set_000744.json",
++    "set_000750.json",
++    "set_000754.json",
++    "set_000756.json",
++    "set_000757.json",
++    "set_000758.json",
++    "set_000760.json",
++    "set_000764.json",
++    "set_000768.json",
++    "set_000770.json",
++    "set_000773.json",
++    "set_000775.json",
++    "set_000783.json",
++    "set_000784.json",
++    "set_000785.json",
++    "set_000786.json",
++    "set_000788.json",
++    "set_000792.json",
++    "set_000794.json",
++    "set_000795.json",
++    "set_000797.json",
++    "set_000799.json",
++    "set_000802.json",
++    "set_000804.json",
++    "set_000805.json",
++    "set_000806.json",
++    "set_000809.json",
++    "set_000812.json",
++    "set_000813.json",
++    "set_000816.json",
++    "set_000818.json",
++    "set_000819.json",
++    "set_000821.json",
++    "set_000824.json",
++    "set_000828.json",
++    "set_000829.json",
++    "set_000830.json",
++    "set_000833.json",
++    "set_000835.json",
++    "set_000836.json",
++    "set_000839.json",
++    "set_000840.json",
++    "set_000845.json",
++    "set_000846.json",
++    "set_000847.json",
++    "set_000851.json",
++    "set_000853.json",
++    "set_000854.json",
++    "set_000855.json",
++    "set_000857.json",
++    "set_000858.json",
++    "set_000860.json",
++    "set_000861.json",
++    "set_000863.json",
++    "set_000864.json",
++    "set_000868.json",
++    "set_000871.json",
++    "set_000873.json",
++    "set_000875.json",
++    "set_000877.json",
++    "set_000881.json",
++    "set_000884.json",
++    "set_000885.json",
++    "set_000886.json",
++    "set_000892.json",
++    "set_000893.json",
++    "set_000894.json",
++    "set_000895.json",
++    "set_000897.json",
++    "set_000898.json",
++    "set_000900.json",
++    "set_000901.json",
++    "set_000902.json",
++    "set_000904.json",
++    "set_000905.json",
++    "set_000908.json",
++    "set_000909.json",
++    "set_000911.json",
++    "set_000912.json",
++    "set_000913.json",
++    "set_000914.json",
++    "set_000916.json",
++    "set_000918.json",
++    "set_000919.json",
++    "set_000920.json",
++    "set_000923.json",
++    "set_000926.json",
++    "set_000928.json",
++    "set_000930.json",
++    "set_000931.json",
++    "set_000932.json",
++    "set_000934.json",
++    "set_000938.json",
++    "set_000945.json",
++    "set_000950.json",
++    "set_000951.json",
++    "set_000952.json",
++    "set_000953.json",
++    "set_000959.json",
++    "set_000961.json",
++    "set_000962.json",
++    "set_000963.json",
++    "set_000964.json",
++    "set_000965.json",
++    "set_000966.json",
++    "set_000967.json",
++    "set_000970.json",
++    "set_000972.json",
++    "set_000973.json",
++    "set_000974.json",
++    "set_000979.json",
++    "set_000982.json",
++    "set_000984.json",
++    "set_000985.json",
++    "set_000989.json",
++    "set_000991.json",
++    "set_000992.json",
++    "set_000993.json",
++    "set_000997.json",
++    "set_000998.json"
++  ],
++  "description": "1000 existing canonical inputs, 500 tuning + 500 independent configuration evaluation in this experiment"
++}--- /dev/null
++++ b/research/report_largefirst.py
+@@ -0,0 +1,480 @@
++"""Report measured large-first experiments; never launch a solver.
++
++Run from anywhere with the repository's Python wrapper.  Missing/partial CSVs are
++reported as progress, and cannot select a configuration or support comparisons.
++"""
++from __future__ import annotations
++
++import argparse
++from collections import Counter
++from datetime import datetime, timezone
++import csv
++import json
++import math
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++RUN_REL = Path("runs/largefirst_20261213")
++SPLIT_REL = Path("research/largefirst_split_20261213.json")
++CONFIGS = ("contact", "large25", "large50")
++CANDIDATES = CONFIGS[1:]
++RATIOS = {"large25": 0.25, "large50": 0.5}
++WA_TOLERANCE = 0.01  # mm², the tie tolerance documented in docs/SPEC.md
++COMMON_ARGS = ["--threads", "2", "--time", "20.0", "--seed", "1",
++               "--variants", "32", "--param", "startSort=1",
++               "--param", "contactSamples=2"]
++
++
++def read_json(path):
++    return json.loads(path.read_text(encoding="utf-8-sig"))
++
++
++def load_split(root):
++    split = read_json(root / SPLIT_REL)
++    if split.get("seed") != 1313:
++        raise ValueError("authoritative split must have seed 1313")
++    for group in ("train", "holdout"):
++        names = split.get(group, [])
++        if len(names) != 500 or len(set(names)) != 500:
++            raise ValueError(f"{group}: expected exactly 500 unique filenames")
++        if any(Path(name).name != name or not name.endswith(".json") for name in names):
++            raise ValueError(f"{group}: invalid dataset filename")
++    if set(split["train"]) & set(split["holdout"]):
++        raise ValueError("train and holdout overlap")
++    return split
++
++
++def boolean(value):
++    if value not in ("True", "False", "true", "false"):
++        raise ValueError(f"invalid Boolean {value!r}")
++    return value.lower() == "true"
++
++
++def numeric(value, name):
++    result = float(value)
++    if not math.isfinite(result) or result < 0:
++        raise ValueError(f"invalid {name}: {value!r}")
++    if name == "n" and not result.is_integer():
++        raise ValueError(f"noninteger n: {value!r}")
++    return int(result) if name == "n" else result
++
++
++def summarize(rows):
++    if not rows:
++        return None
++    count = len(rows)
++    return {
++        "files": count,
++        "valid": sum(row["valid"] for row in rows),
++        "timeouts": sum(row["timeout"] for row in rows),
++        "total_n": sum(row["n"] for row in rows),
++        "mean_n": sum(row["n"] for row in rows) / count,
++        "total_WA": math.fsum(row["WA"] for row in rows),
++        "mean_time_s": math.fsum(row["time_s"] for row in rows) / count,
++        "max_time_s": max(row["time_s"] for row in rows),
++    }
++
++
++def check_metadata(path, expected, config):
++    """Check the recorded protocol, without treating an executable path as a hash."""
++    errors = []
++    try:
++        meta = read_json(path)
++        signature = meta["signature"]
++        args = signature["solver_args"]
++        wanted = list(COMMON_ARGS)
++        if config in RATIOS:
++            # Accept the equivalent textual forms 0.5 / 0.50 and 20 / 20.0.
++            wanted += ["--large-first", str(RATIOS[config])]
++        actual = list(args)
++        for values in (actual, wanted):
++            for flag in ("--time", "--large-first"):
++                if flag in values:
++                    pos = values.index(flag) + 1
++                    values[pos] = str(float(values[pos]))
++        if actual != wanted:
++            errors.append("solver_args differ from the 20 s / 2-thread protocol")
++        if meta.get("solver_args", args) != args:
++            errors.append("top-level solver_args differ from the signature")
++        if meta.get("jobs") != 8:
++            errors.append("jobs is not 8")
++        if Path(str(meta.get("solver", "")).replace("\\", "/")).name != "nest_largefirst.exe":
++            errors.append("recorded solver is not nest_largefirst.exe")
++        digest = signature.get("solver_sha256", "")
++        if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest.lower()):
++            errors.append("missing or malformed solver SHA-256")
++        inputs = signature.get("inputs", {})
++        if set(inputs) != set(expected):
++            errors.append("signed input filenames differ from the fixed split")
++        if any(not isinstance(v, str) or len(v) != 64 for v in inputs.values()):
++            errors.append("missing or malformed input SHA-256")
++        files = meta.get("files", [])
++        if len(files) != len(expected) or set(files) != set(expected):
++            errors.append("metadata files differ from the fixed split")
++        dimensions = meta.get("input_sheet_dimensions", {})
++        if any(dimensions.get(n) != {"L": 6000, "W": 1500} for n in expected):
++            errors.append("recorded original sheets are not all 6000 × 1500 mm")
++        return {"ok": not errors, "errors": errors,
++                "solver_sha256": digest, "input_sha256": inputs,
++                "solver_args": args, "jobs": meta.get("jobs"),
++                "hard_timeout_s": meta.get("timeout")}
++    except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
++        return {"ok": False, "errors": [f"cannot verify meta.json: {error}"]}
++
++
++def load_run(root, group, config, expected):
++    rel = RUN_REL / group / config
++    path = root / rel / "results.csv"
++    result = {"group": group, "config": config, "csv": (rel / "results.csv").as_posix(),
++              "expected_files": len(expected), "csv_exists": path.exists(),
++              "complete": False, "issues": [], "rows": [], "summary": None}
++    if not result["csv_exists"]:
++        result["status"] = "missing"
++        return result
++    try:
++        with path.open(encoding="utf-8-sig", newline="") as source:
++            reader = csv.DictReader(source)
++            required = {"file", "n", "WA", "time_s", "valid", "timeout"}
++            if not required <= set(reader.fieldnames or []):
++                raise ValueError("missing required CSV columns")
++            for index, raw in enumerate(reader, 2):
++                try:
++                    row = {"file": raw["file"], "valid": boolean(raw["valid"]),
++                           "timeout": boolean(raw["timeout"])}
++                    for key in ("n", "WA", "time_s"):
++                        row[key] = numeric(raw[key], key)
++                    if not row["file"]:
++                        raise ValueError("empty filename")
++                    result["rows"].append(row)
++                except (ValueError, TypeError) as error:
++                    result["issues"].append(f"CSV line {index}: {error}")
++    except (OSError, ValueError, csv.Error) as error:
++        result["issues"].append(f"cannot read CSV: {error}")
++    names = Counter(row["file"] for row in result["rows"])
++    result["missing_files"] = sorted(set(expected) - names.keys())
++    result["unexpected_files"] = sorted(names.keys() - set(expected))
++    result["duplicate_files"] = sorted(name for name, count in names.items() if count > 1)
++    if result["unexpected_files"]:
++        result["issues"].append("CSV includes files outside the fixed split")
++    if result["duplicate_files"]:
++        result["issues"].append("CSV includes duplicate filenames")
++    result["complete"] = not result["missing_files"] and not result["issues"]
++    result["status"] = "complete" if result["complete"] else "partial"
++    result["metadata"] = check_metadata(root / rel / "meta.json", expected, config)
++    # A partial sum can look deceptively good; publish coverage only until complete.
++    if result["complete"]:
++        result["summary"] = summarize(result["rows"])
++    return result
++
++
++def comparability(a, b):
++    errors = []
++    for run in (a, b):
++        if not run["complete"]:
++            errors.append(f"{run['group']}/{run['config']} is {run['status']}")
++        elif not run.get("metadata", {}).get("ok"):
++            errors.append(f"{run['group']}/{run['config']}: metadata cannot verify protocol")
++    if errors:
++        return errors
++    for key, label in (("solver_sha256", "executable SHA-256"), ("input_sha256", "input SHA-256")):
++        if a["metadata"][key] != b["metadata"][key]:
++            errors.append(f"{label} differs")
++    return errors
++
++
++def compare(a, b):
++    """Positive savings/delta_n mean the candidate b improves on reference a."""
++    errors = comparability(a, b)
++    result = {"reference": a["config"], "candidate": b["config"], "group": a["group"],
++              "available": not errors, "issues": errors}
++    if errors:
++        return result
++    old = {row["file"]: row for row in a["rows"]}
++    changes = []
++    for row in b["rows"]:
++        previous = old[row["file"]]
++        changes.append({"file": row["file"], "reference_n": previous["n"], "candidate_n": row["n"],
++                        "delta_n": row["n"] - previous["n"], "reference_WA": previous["WA"],
++                        "candidate_WA": row["WA"], "WA_saved": previous["WA"] - row["WA"]})
++    wa_a, wa_b = a["summary"]["total_WA"], b["summary"]["total_WA"]
++    result.update({"files": len(changes), "reference_WA": wa_a, "candidate_WA": wa_b,
++                   "WA_saved": wa_a - wa_b,
++                   "WA_reduction_pct": (wa_a - wa_b) / wa_a * 100 if wa_a else None,
++                   "delta_total_n": sum(row["delta_n"] for row in changes),
++                   "wins": sum(row["WA_saved"] >= WA_TOLERANCE for row in changes),
++                   "losses": sum(row["WA_saved"] <= -WA_TOLERANCE for row in changes),
++                   "same": sum(abs(row["WA_saved"]) < WA_TOLERANCE for row in changes),
++                   "n_increased": sum(row["delta_n"] > 0 for row in changes),
++                   "n_decreased": sum(row["delta_n"] < 0 for row in changes),
++                   "n_same": sum(row["delta_n"] == 0 for row in changes),
++                   "top_savings": sorted((r for r in changes if r["WA_saved"] >= WA_TOLERANCE),
++                                         key=lambda r: (-r["WA_saved"], r["file"]))[:5],
++                   "top_regressions": sorted((r for r in changes if r["WA_saved"] <= -WA_TOLERANCE),
++                                             key=lambda r: (r["WA_saved"], r["file"]))[:3]})
++    return result
++
++
++def archive_change(root):
++    before_path = root / RUN_REL / "best_before.json"
++    after_path = root / "runs/best_all_20261212/manifest.json"
++    if not before_path.exists() or not after_path.exists():
++        return None
++    try:
++        before, after = read_json(before_path), read_json(after_path)
++        common = sorted(before.keys() & after.keys())
++        changes = [{"file": n, "reference_n": numeric(before[n]["n"], "n"),
++                    "candidate_n": numeric(after[n]["n"], "n"),
++                    "WA_saved": numeric(before[n]["WA"], "WA") - numeric(after[n]["WA"], "WA")}
++                   for n in common]
++        wa_before = math.fsum(float(before[n]["WA"]) for n in common)
++        wa_after = math.fsum(float(after[n]["WA"]) for n in common)
++        return {"common_files": len(common), "before_files": len(before), "after_files": len(after),
++                "added_files": sorted(after.keys() - before.keys()),
++                "removed_files": sorted(before.keys() - after.keys()),
++                "WA_before": wa_before, "WA_after": wa_after, "WA_saved": wa_before - wa_after,
++                "WA_reduction_pct": (wa_before - wa_after) / wa_before * 100 if wa_before else None,
++                "delta_total_n": sum(r["candidate_n"] - r["reference_n"] for r in changes),
++                "wins": sum(r["WA_saved"] >= WA_TOLERANCE for r in changes),
++                "losses": sum(r["WA_saved"] <= -WA_TOLERANCE for r in changes),
++                "same": sum(abs(r["WA_saved"]) < WA_TOLERANCE for r in changes)}
++    except (OSError, ValueError, TypeError, KeyError) as error:
++        return {"error": str(error)}
++
++
++def collect_report(root=ROOT, winner_override=None):
++    split = load_split(root)
++    train = {config: load_run(root, "train", config, split["train"]) for config in CONFIGS}
++    comparisons = {f"train/{c}": compare(train["contact"], train[c]) for c in CANDIDATES}
++    eligible = all(c["available"] for c in comparisons.values())
++    selection = {"available": eligible,
++                 "rule": "Candidates ranked by total WA, mean time, then config name; holdout is never used to select."}
++    chosen = None
++    if eligible:
++        ranked = sorted(CANDIDATES, key=lambda c: (train[c]["summary"]["total_WA"],
++                                                 train[c]["summary"]["mean_time_s"], c))
++        chosen = ranked[0]
++        selection.update({"winner": chosen, "ranking": ranked,
++                          "beats_contact_on_train_WA": comparisons[f"train/{chosen}"]["WA_saved"] >= WA_TOLERANCE})
++    if winner_override and chosen and winner_override != chosen:
++        selection["override_issue"] = f"requested {winner_override} differs from train choice {chosen}"
++    selected = winner_override or chosen
++    holdout_configs = ("contact", selected) if selected else CONFIGS
++    holdout = {config: load_run(root, "holdout", config, split["holdout"]) for config in holdout_configs}
++    if chosen and not selection.get("override_issue"):
++        comparisons[f"holdout/{chosen}"] = compare(holdout["contact"], holdout[chosen])
++        # Holdout must retain the same binary/options used to choose this candidate.
++        for config in ("contact", chosen):
++            h = holdout[config].get("metadata", {})
++            t = train[config].get("metadata", {})
++            if h.get("solver_sha256") and h.get("solver_sha256") != t.get("solver_sha256"):
++                comparisons[f"holdout/{chosen}"]["available"] = False
++                comparisons[f"holdout/{chosen}"]["issues"].append("holdout executable differs from train")
++    new_records = None
++    records_path = root / RUN_REL / "largefirst_new_records.json"
++    if records_path.exists():
++        new_records = read_json(records_path)
++    return {"generated_at_utc": datetime.now(timezone.utc).isoformat(),
++            "split": {"path": SPLIT_REL.as_posix(), "seed": split["seed"],
++                      "train_files": len(split["train"]), "holdout_files": len(split["holdout"]),
++                      "new_dataset": False},
++            "protocol": {"time_s": 20, "jobs": 8, "threads": 2, "solver_seed": 1,
++                         "solver": "nest_largefirst.exe", "sheet_mm": [6000, 1500]},
++            "runs": {f"train/{k}": v for k, v in train.items()} | {f"holdout/{k}": v for k, v in holdout.items()},
++            "selection": selection, "comparisons": comparisons, "archive_change": archive_change(root),
++            "new_records": new_records}
++
++
++def percentage(value):
++    return "n/a" if value is None else f"{value:+.3f}%"
++
++
++def render_report(report):
++    selection = report["selection"]
++    holdout = next((c for key, c in report["comparisons"].items() if key.startswith("holdout/")), None)
++    lines = ["# Thử nghiệm large-first ngày 13/12/2026", "",
++             f"Báo cáo tạo từ CSV tại {report['generated_at_utc']}. "
++             "Đây là các lượt chạy mới trên 1.000 JSON gốc đã có, không phải 1.000 dữ liệu mới. "
++             "500 file tuning chọn ngưỡng và 500 file holdout đánh giá cấu hình trong thí nghiệm này; "
++             "các file này có thể đã xuất hiện trong thí nghiệm cũ.", "",
++             "## Kết luận hiện có", ""]
++    if not selection["available"]:
++        lines += ["**Chưa đủ kết quả hoàn tất để chọn ngưỡng.** Không xếp hạng từ tổng WA của các lượt còn thiếu file.", ""]
++    else:
++        chosen = selection["winner"]
++        train_result = report["comparisons"][f"train/{chosen}"]
++        lines += [f"Chọn **{chosen}** trong hai cấu hình large-first theo tổng WA trên 500 file tuning "
++                  "(hòa tổng WA thì xét thời gian trung bình, sau đó tên cấu hình). "
++                  f"So với contact, chênh WA tiết kiệm {train_result['WA_saved']:,.2f} mm² "
++                  f"({percentage(train_result['WA_reduction_pct'])}; số âm nghĩa là WA tăng); "
++                  f"chênh tổng số bộ {train_result['delta_total_n']:+d}. "
++                  "Đây chỉ là cấu hình tốt hơn trong hai ngưỡng large-first, không đồng nghĩa tốt hơn contact.", ""]
++        if selection.get("override_issue"):
++            lines += [f"**Không đánh giá holdout:** {selection['override_issue']}.", ""]
++        elif holdout and holdout["available"]:
++            direction = "giảm" if holdout["WA_saved"] >= 0 else "tăng"
++            lines += [f"Trên **500 file holdout**, {chosen} so với contact: "
++                      f"WA {direction} **{abs(holdout['WA_saved']):,.2f} mm²** "
++                      f"(**{abs(holdout['WA_reduction_pct']):.3f}%**); "
++                      f"{holdout['wins']} thắng / {holdout['losses']} thua / {holdout['same']} hòa theo WA; "
++                      f"chênh tổng số bộ **{holdout['delta_total_n']:+d}**.", ""]
++            if holdout["WA_saved"] < 0:
++                lines += ["**Không chọn large-first làm mặc định:** tổng vải thừa cao hơn contact, "
++                          "dù có một số case được lợi. Giữ riêng các lời giải tốt hơn từng file.", ""]
++        else:
++            lines += ["**Chưa có so sánh holdout hoàn tất và xác minh được cùng giao thức.**", ""]
++    lines += ["## Các lượt đã đo", "",
++              "Chỉ đưa tổng WA, số bộ và thời gian vào bảng khi CSV có đúng toàn bộ 500 tên file của nhóm, "
++              "không trùng và đọc được. “Một phần” chỉ thể hiện tiến độ. "
++              "Kết quả có metadata không khớp vẫn được ghi nhận nhưng không dùng để chọn/so sánh.", "",
++              "| Nhóm / cấu hình | Tiến độ | Giao thức | Hợp lệ | Tổng bộ | Bộ/file | Tổng WA (mm²) | TB / max (s) | Timeout |",
++              "|---|---:|---|---:|---:|---:|---:|---:|---:|"]
++    for key, run in report["runs"].items():
++        count = len(run["rows"])
++        label = f"[{key}](../{run['csv']})" if run["csv_exists"] else key
++        state = "Hoàn tất" if run["complete"] else "Một phần" if run["csv_exists"] else "Chưa có CSV"
++        verified = "Khớp" if run.get("metadata", {}).get("ok") else "Chưa xác minh"
++        summary = run["summary"]
++        metrics = (f"{summary['valid']}/500 | {summary['total_n']:,} | {summary['mean_n']:.3f} | "
++                   f"{summary['total_WA']:,.2f} | {summary['mean_time_s']:.2f} / {summary['max_time_s']:.2f} | {summary['timeouts']}"
++                   if summary else "— | — | — | — | — | —")
++        lines.append(f"| {label} | {state}: {count}/500 | {verified} | {metrics} |")
++    lines += ["", "## So sánh cùng tập file và ngân sách", "",
++              "Thắng/thua/hòa xét WA (hòa khi chênh < 0,01 mm²). WA = L × W − n × A_bộ; "
++              "tổng số bộ được báo riêng vì diện tích một bộ khác nhau giữa các file. "
++              "Tiết kiệm WA và chênh số bộ dương nghĩa là cấu hình mới tốt hơn đối chứng.", ""]
++    for key, comparison in report["comparisons"].items():
++        if not comparison["available"]:
++            lines += [f"- **{key}: chưa so sánh** — {'; '.join(comparison['issues'])}."]
++            continue
++        lines += [f"- **{key} so với contact:** WA tiết kiệm {comparison['WA_saved']:,.2f} mm² "
++                  f"({percentage(comparison['WA_reduction_pct'])}); "
++                  f"{comparison['wins']} thắng / {comparison['losses']} thua / {comparison['same']} hòa; "
++                  f"chênh tổng số bộ {comparison['delta_total_n']:+d} "
++                  f"({comparison['n_increased']} file tăng / {comparison['n_decreased']} giảm / {comparison['n_same']} bằng)."]
++    for key, comparison in report["comparisons"].items():
++        if not comparison["available"]:
++            continue
++        if comparison["candidate"] != selection.get("winner"):
++            continue
++        # Prefer held-out examples once they exist; all comparisons remain in JSON.
++        if comparison["group"] == "train" and holdout and holdout["available"]:
++            continue
++        for field, title in (("top_savings", "File tiết kiệm WA nhiều nhất"), ("top_regressions", "File giảm chất lượng nhiều nhất")):
++            if not comparison[field]:
++                continue
++            lines += ["", f"### {title}: {key}", "",
++                      "| File | Bộ contact → mới | Chênh bộ | WA tiết kiệm (mm²) |",
++                      "|---|---:|---:|---:|"]
++            for row in comparison[field]:
++                layout = f"../{RUN_REL.as_posix()}/{comparison['group']}/{comparison['candidate']}/out/{row['file']}"
++                lines.append(f"| [{row['file']}]({layout}) | {row['reference_n']} → {row['candidate_n']} | "
++                             f"{row['delta_n']:+d} | {row['WA_saved']:+,.2f} |")
++    issues = []
++    for key, run in report["runs"].items():
++        issues += [f"- `{key}`: {problem}." for problem in run["issues"]]
++        issues += [f"- `{key}`: {problem}." for problem in run.get("metadata", {}).get("errors", [])]
++    if issues:
++        lines += ["", "## Điểm chưa xác minh", ""] + issues
++    lines += ["", "## Thiết kế và thay đổi thứ tự xếp", "",
++              "Danh sách cố định: [largefirst_split_20261213.json](../research/largefirst_split_20261213.json), "
++              "seed 1313, hai nhóm không giao nhau. Chọn ngưỡng chỉ dùng tuning; holdout không tham gia chọn. "
++              "Cả ba cấu hình dùng cùng `nest_largefirst.exe`, seed solver 1, `--time 20`, "
++              "8 tiến trình × 2 luồng. Thời gian trong bảng là wall time đo thực tế, bao gồm khởi động/ghi kết quả; "
++              "giới hạn cứng của công cụ benchmark được lưu riêng trong meta.json, không phải ngân sách tìm kiếm 20 giây.", "",
++              "| Cấu hình | Tham số ngoài `--time 20 --threads 2 --seed 1` |",
++              "|---|---|",
++              "| contact | `--variants 32 --param startSort=1 --param contactSamples=2` |",
++              "| large25 | như contact, thêm `--large-first 0.25` |",
++              "| large50 | như contact, thêm `--large-first 0.50` |", "",
++              "Với diện tích gốc từng loại mảnh, lấy `maxArea` là diện tích lớn nhất; loại có "
++              "`area >= maxArea × ngưỡng` thuộc nhóm lớn. Duyệt nhóm lớn theo ưu tiên giảm dần hiện có, "
++              "mỗi vòng lấy một bản sao của từng loại còn hoạt động, đến khi đủ `quantity × N` của mọi loại lớn. "
++              "Sau đó xếp toàn bộ nhóm nhỏ thành khối theo ưu tiên giảm dần. `N` là số bộ đang thử; "
++              "“một bản sao mỗi lượt” không giả định các loại có cùng quantity.", "",
++              "Hai pha dùng cùng BLF instance và cùng danh sách vật cản; nhóm nhỏ tiếp tục tìm từ `x0 = 0`, "
++              "nên có thể lấp khe cũ trên cả tấm vải. “Nhỏ sau cùng” chỉ là **thứ tự đặt**, "
++              "không phải yêu cầu đặt nhóm nhỏ ở bên phải. Mỗi loại vẫn có đủ `quantity × N` bản sao. "
++              "Tấm vải gốc vẫn là **6000 × 1500 mm**; "
++              "không đổi đường viền, kích thước, số lượng mảnh hoặc khe 1 mm. "
++              "Đây là heuristic thay thứ tự khởi tạo, sau đó vẫn dùng tìm kiếm contact/GLS hiện có.", "",
++              "## Cách hiểu và giới hạn", "",
++              "Mỗi cấu hình được đo một lượt/seed; lịch CPU và thời điểm dừng có thể làm kết quả dao động. "
++              "Chưa có bằng chứng đạt tối ưu toàn cục hoặc thắng trên mọi test ẩn. "
++              "Tập holdout chỉ độc lập với bước chọn ngưỡng của thí nghiệm này, không phải dữ liệu chưa từng xem "
++              "trong toàn bộ quá trình phát triển. Không cộng kết quả tuning với holdout rồi gọi đó là "
++              "1.000 đánh giá độc lập.", "",
++              "Cột hợp lệ dựa trên kết quả `tools/checker.py` do benchmark ghi vào CSV. "
++              "Báo cáo chỉ đọc các số đo và metadata đã lưu; không tự chạy lại solver hoặc validator. "
++              "Lời giải lỗi/timeout được công cụ benchmark chấm `n = 0`, `WA = L × W`.", ""]
++    archive = report["archive_change"]
++    records = report.get("new_records")
++    if records:
++        lines += ["## Case thành công riêng lẻ", "",
++                  f"Qua các cấu hình/ngưỡng đã thử có {records['distinct_largefirst_wins_over_same_budget_contact']} "
++                  "file khác nhau mà large-first vượt contact ở cùng 20 giây. Đây là phép hợp kết quả nhiều cấu hình, "
++                  "không phải thành tích của một cấu hình duy nhất.", "",
++                  f"Trong đó {records['records_beyond_both_old_best_and_current_contact']} file có số bộ "
++                  "vượt cả kho cũ lẫn đối chứng contact của lượt này. Các kỷ lục cũ này đến từ lượt phase-1-only "
++                  "15 giây, nên không gọi đây là thắng một bản chạy 60/120 giây. "
++                  "[Danh sách và nguồn đối chứng](../runs/largefirst_20261213/largefirst_new_records.json).", "",
++                  "Ví dụ holdout `set_000873`: contact 7 bộ → large50 8 bộ, WA giảm 874.600,88 mm². "
++                  "Cả hai cùng ngân sách 20 giây và đã qua checker. "
++                  "[Hình so sánh](../research/visuals/largefirst_holdout_large50_set_000873_comparison.png).", "",
++                  "Hướng xem xét tiếp: giữ các biến thể cũ và chỉ thêm thử nghiệm xen kẽ một cặp mảnh lớn "
++                  "có hình dạng/số lượng gần nhau. Đây là giả thuyết, chưa được đo trong lượt này.", ""]
++    if archive and not archive.get("error"):
++        lines += ["## Thay đổi kho best offline — ngân sách hỗn hợp", "",
++                  "So [best_before.json](../runs/largefirst_20261213/best_before.json) với "
++                  "[manifest hiện tại](../runs/best_all_20261212/manifest.json) trên các tên file chung. "
++                  "Kho chọn lời giải tốt nhất từ nhiều lượt/ngân sách; số liệu này không phải benchmark "
++                  "cùng 20 giây và không quy toàn bộ cải thiện cho large-first.", "",
++                  f"{archive['common_files']:,} file chung: tổng WA {archive['WA_before']:,.2f} → {archive['WA_after']:,.2f} mm²; "
++                  f"tiết kiệm {archive['WA_saved']:,.2f} mm² ({percentage(archive['WA_reduction_pct'])}); "
++                  f"chênh tổng số bộ {archive['delta_total_n']:+d}; "
++                  f"{archive['wins']} tốt hơn / {archive['losses']} kém hơn / {archive['same']} bằng. "
++                  f"Thêm {len(archive['added_files'])} file, mất {len(archive['removed_files'])} file; "
++                  "các file thêm/mất không nằm trong tổng chênh trên.", ""]
++    elif archive:
++        lines += [f"Không đọc được chênh kho best: {archive['error']}.", ""]
++    lines += ["## Tạo lại báo cáo", "", "Tại thư mục `phat_trien`:", "", "```powershell",
++              ".\\scripts\\python.ps1 research/report_largefirst.py --check",
++              ".\\scripts\\python.ps1 research/report_largefirst.py", "```", "",
++              "`--check` chỉ in trạng thái, không ghi file. Lệnh thường ghi báo cáo này và "
++              "[report_summary.json](../runs/largefirst_20261213/report_summary.json). "
++              "Có thể chạy lại trong lúc benchmark đang chạy: CSV còn thiếu chỉ được báo là một phần.", ""]
++    return "\n".join(lines)
++
++
++def main(argv=None):
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--winner", choices=CANDIDATES, help="record an explicit winner; must match train ranking")
++    parser.add_argument("--check", action="store_true", help="show status only; do not write reports")
++    args = parser.parse_args(argv)
++    report = collect_report(winner_override=args.winner)
++    # Per-row measurements already live in CSV; keep the summary compact and traceable.
++    for run in report["runs"].values():
++        run["measured_files"] = len(run["rows"])
++    markdown = render_report(report)
++    compact = json.loads(json.dumps(report))
++    for run in compact["runs"].values():
++        del run["rows"]
++        metadata = run.get("metadata", {})
++        if "input_sha256" in metadata:
++            metadata["signed_input_files"] = len(metadata.pop("input_sha256"))
++    if args.check:
++        print(json.dumps({"runs": {k: {"status": v["status"], "files": v["measured_files"],
++                                        "protocol_ok": v.get("metadata", {}).get("ok", False)}
++                                   for k, v in compact["runs"].items()},
++                          "selection": compact["selection"]}, indent=2, ensure_ascii=False))
++        return 0
++    (ROOT / "docs").mkdir(exist_ok=True)
++    (ROOT / RUN_REL).mkdir(parents=True, exist_ok=True)
++    (ROOT / "docs/LARGE_FIRST_20261213.md").write_text(markdown, encoding="utf-8")
++    (ROOT / RUN_REL / "report_summary.json").write_text(
++        json.dumps(compact, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
++    print("Wrote docs/LARGE_FIRST_20261213.md and runs/largefirst_20261213/report_summary.json")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+--- /dev/null
++++ b/tools/tests/test_dimension_guard.py
+@@ -0,0 +1,37 @@
++"""Training must refuse a changed fabric size before executing any solver."""
++import json
++from pathlib import Path
++import sys
++
++import pytest
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++import experiment
++
++
++def test_wrong_sheet_rejected_before_solver_without_editing_input(tmp_path, monkeypatch):
++    data = tmp_path / "data"
++    data.mkdir()
++    source = data / "set_000000.json"
++    source.write_text(json.dumps({"L": 12000, "W": 1500, "pieces": []}))
++    before = source.read_bytes()
++    output = tmp_path / "run"
++    def unexpected_solver(*args, **kwargs):
++        pytest.fail("solver must never start for a mismatching fabric size")
++    monkeypatch.setattr(experiment, "run_config", unexpected_solver)
++    monkeypatch.setattr(sys, "argv", ["experiment.py", "--data", str(data), "--group", "all",
++                                    "--output", str(output), "--configs", "baseline", "--sheet-size", "6000", "1500"])
++    with pytest.raises(SystemExit) as result:
++        experiment.main()
++    assert result.value.code == 2
++    assert source.read_bytes() == before
++    assert not output.exists()
++
++
++def test_original_sheet_verified_without_modification(tmp_path):
++    source = tmp_path / "set_000000.json"
++    source.write_text('{"L":6000,"W":1500,"pieces":[]}')
++    before = source.read_bytes()
++    assert experiment.verify_sheet_dimensions([source], [6000, 1500]) == {
++        source.name: {"L": 6000, "W": 1500}}
++    assert source.read_bytes() == before

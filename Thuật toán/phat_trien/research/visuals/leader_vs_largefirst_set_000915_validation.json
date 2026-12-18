@@ -1,0 +1,26 @@
+{
+  "file": "set_000915.json",
+  "leader": {
+    "valid": true,
+    "n": 8,
+    "WA": 2465064.4783559954,
+    "utilization": 0.7261039468493339,
+    "errors": []
+  },
+  "large_first": {
+    "valid": true,
+    "n": 9,
+    "WA": 1648197.538150495,
+    "utilization": 0.8168669402055005,
+    "errors": []
+  },
+  "WA_saved_mm2": 816866.9402055005,
+  "WA_reduction_pct": 33.137751461588,
+  "source": "D:\\Hackathon\\Thu\u1eadt to\u00e1n\\phat_trien\\runs\\largefirst_leader_visual_20261213",
+  "time_budget_s": 20,
+  "threads": 2,
+  "seed": 1,
+  "illustrative_case_only": true,
+  "leader_source": "Saved assistant rerun of leader code; not supplied leader placements",
+  "frozen_reference": "D:\\Hackathon\\Thu\u1eadt to\u00e1n\\doi_chung_co_dinh\\bo_cuc\\set_000915.json"
+}

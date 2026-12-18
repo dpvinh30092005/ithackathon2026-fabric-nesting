@@ -1,0 +1,16 @@
+{
+  "leader": {
+    "valid": true,
+    "n": 11,
+    "WA": 2498125.4208605057,
+    "utilization": 0.7224305087932772,
+    "errors": []
+  },
+  "nfp_contact": {
+    "valid": true,
+    "n": 12,
+    "WA": 1907045.9136660062,
+    "utilization": 0.788106009592666,
+    "errors": []
+  }
+}

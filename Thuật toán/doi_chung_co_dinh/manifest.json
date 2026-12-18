@@ -1,0 +1,50 @@
+{
+  "source_kind": "assistant_generated_rerun_of_leader_code_NOT_supplied_leader_output",
+  "frozen_reference": true,
+  "do_not_regenerate": true,
+  "solver_args_at_original_measurement": [
+    "--time",
+    "20",
+    "--threads",
+    "2",
+    "--seed",
+    "1"
+  ],
+  "records": {
+    "set_000303.json": {
+      "input_sha256": "407a3f40dcbae08d90cf36e2738593af5107c7477320ade6086f68dffcf05ec4",
+      "layout_sha256": "e8432962bd50e9b67c575b8b22c7e2edb7a7cb0fd8958b2927ba4388596ec5ce",
+      "source": "D:\\Hackathon\\Thu\u1eadt to\u00e1n\\phat_trien\\runs\\largefirst_leader_visual_20261213\\leader\\out\\set_000303.json"
+    },
+    "set_000391.json": {
+      "input_sha256": "5234f4b3fc58ef84375da18a967aefd858211e192af47626e70b7ad59eea79f4",
+      "layout_sha256": "2b6531a43ffca9f4afa6da15a25aa1d75873aecfdf3d5529e1d9b03ce7d2daec",
+      "source": "D:\\Hackathon\\Thu\u1eadt to\u00e1n\\phat_trien\\runs\\largefirst_leader_visual_20261213\\leader\\out\\set_000391.json"
+    },
+    "set_000566.json": {
+      "input_sha256": "ad4d18114957f9baf982250e8f59bb54a7baa382e9d6fd4ea63dd8e27692713a",
+      "layout_sha256": "f3b3915db73d01529603ed623b8ea62f32b45a51377daebca0d2bbed69f759d6",
+      "source": "D:\\Hackathon\\Thu\u1eadt to\u00e1n\\phat_trien\\runs\\largefirst_leader_visual_20261213\\leader\\out\\set_000566.json"
+    },
+    "set_000757.json": {
+      "input_sha256": "33d4dd740b59a3aa689faeee1559b25270ec701a828b311fe66ae6e5232f3dc8",
+      "layout_sha256": "65579a636721bf855fd564193f649113c7876faabce133a461b343b5a09c9f6c",
+      "source": "D:\\Hackathon\\Thu\u1eadt to\u00e1n\\phat_trien\\runs\\largefirst_leader_visual_20261213\\leader\\out\\set_000757.json"
+    },
+    "set_000823.json": {
+      "input_sha256": "94c5457fe36358f89c37aa12cd0013a5e3907b702b3148288973c07af7cd7fff",
+      "layout_sha256": "f8990b85c9b913aa699be665452231819959743d2a0e0b2c900834d79108230a",
+      "source": "D:\\Hackathon\\Thu\u1eadt to\u00e1n\\phat_trien\\runs\\largefirst_leader_visual_20261213\\leader\\out\\set_000823.json"
+    },
+    "set_000873.json": {
+      "input_sha256": "cb85e96922c25fb3cd153ff3fd19f76935d1c7051228a7da1b0d57d08acc0b3d",
+      "layout_sha256": "4cf8e71044eaadbee8af30c7f650881af1a2fab407e8deb9e2a8d1c4a8b59a7b",
+      "source": "D:\\Hackathon\\Thu\u1eadt to\u00e1n\\phat_trien\\runs\\largefirst_leader_visual_20261213\\leader\\out\\set_000873.json"
+    },
+    "set_000915.json": {
+      "input_sha256": "351be4eddfa458bd34451df8c1f15653beec089d0491968478787bf1a3c364f4",
+      "layout_sha256": "fdc55452ea04b16938f5dc5b2bc78aa4d52e6c84af19846a37614a465e65c38a",
+      "source": "D:\\Hackathon\\Thu\u1eadt to\u00e1n\\phat_trien\\runs\\largefirst_leader_visual_20261213\\leader\\out\\set_000915.json"
+    }
+  }
+}

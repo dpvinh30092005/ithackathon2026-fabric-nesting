@@ -1,0 +1,11 @@
+{
+  "original_zip_sha256": "357407fa181554a3470380041cb233a2b1a1d466b1608fd76c7d824b3373b9ee",
+  "original_source_files_verified": 133,
+  "training_inputs": 1000,
+  "archived_layouts": 1000,
+  "rule_images": 7,
+  "best_total_sets": 18055,
+  "best_total_WA": 2009114396.6165388,
+  "candidate_binary_sha256": "295c2f59ea9b1b81db0196f49cd4611bc30497a2cb26952389b7ad80cf1b19e7",
+  "baseline_binary_sha256": "666a308e89edef55533afcac7718e7ff6fc4e2edf8eb6b732b7f5ed172d76f07"
+}
