@@ -393,31 +393,31 @@ thêm bộ, thời gian trong giới hạn. Hướng còn lại để nâng đi�
 1. Ban Tổ chức IT Hackathon 2026. *Đề thi vòng loại* và *Thể lệ cuộc thi IT Hackathon 2026*, 2026
    (tài liệu cuộc thi).
 2. J. A. Bennell, J. F. Oliveira. The geometry of nesting problems: a tutorial. *European Journal of
-   Operational Research* 184(2):397–415, 2008. doi:10.1016/j.ejor.2006.11.038
+   Operational Research* 184(2):397–415, 2008. https://doi.org/10.1016/j.ejor.2006.11.038
 3. E. K. Burke, R. S. R. Hellier, G. Kendall, G. Whitwell. Complete and robust no-fit polygon
    generation for the irregular stock cutting problem. *European Journal of Operational Research*
-   179(1):27–49, 2007. doi:10.1016/j.ejor.2006.03.011
+   179(1):27–49, 2007. https://doi.org/10.1016/j.ejor.2006.03.011
 4. E. K. Burke, R. S. R. Hellier, G. Kendall, G. Whitwell. A new bottom-left-fill heuristic algorithm
    for the two-dimensional irregular packing problem. *Operations Research* 54(3):587–601, 2006.
-   doi:10.1287/opre.1060.0293
+   https://doi.org/10.1287/opre.1060.0293
 5. J. Egeblad, B. K. Nielsen, A. Odgaard. Fast neighborhood search for two- and three-dimensional
    nesting problems. *European Journal of Operational Research* 183(3):1249–1266, 2007.
-   doi:10.1016/j.ejor.2005.11.063
+   https://doi.org/10.1016/j.ejor.2005.11.063
 6. S. Umetani, M. Yagiura, S. Imahori, T. Imamichi, K. Nonobe, T. Ibaraki. Solving the irregular
    strip packing problem via guided local search for overlap minimization. *International
-   Transactions in Operational Research* 16(6):661–683, 2009. doi:10.1111/j.1475-3995.2009.00707.x
+   Transactions in Operational Research* 16(6):661–683, 2009. https://doi.org/10.1111/j.1475-3995.2009.00707.x
 7. C. Voudouris, E. Tsang. Guided local search and its application to the traveling salesman
    problem. *European Journal of Operational Research* 113(2):469–499, 1999.
-   doi:10.1016/S0377-2217(98)00099-X
+   https://doi.org/10.1016/S0377-2217(98)00099-X
 8. J. Gardeyn, G. Vanden Berghe, T. Wauters. An open-source heuristic to reboot 2D nesting research
    (sparrow). arXiv:2509.13329, bản v4, 06/10/2026. Mã nguồn: https://github.com/JeroenGar/sparrow
 9. J. Gardeyn, G. Vanden Berghe, T. Wauters. Decoupling geometry from optimization in 2D irregular
    cutting and packing problems: an open-source collision detection engine (jagua-rs). *INFORMS
-   Journal on Computing*, 2026. doi:10.1287/ijoc.2024.1025; arXiv:2508.08341. Mã nguồn:
+   Journal on Computing*, 2026. https://doi.org/10.1287/ijoc.2024.1025; arXiv:2508.08341. Mã nguồn:
    https://github.com/JeroenGar/jagua-rs
 10. T. Xue, L. Lu, Y. Liu, M. Wu, H. Dong, Y. Zhang, R. Han, B. Chen. GFPack++: Attention-driven
     gradient fields for optimizing 2D irregular packing. *Proc. ICCV 2025*, tr. 18014–18023.
-    doi:10.1109/ICCV51701.2025.01674; arXiv:2406.07579
+    https://doi.org/10.1109/ICCV51701.2025.01674; arXiv:2406.07579
 11. A. Lehuger, G. Henon-Just. Geometry-aware reinforcement learning for 2D irregular nesting.
     arXiv:2606.10611 (v3), 2026.
 12. Bộ dữ liệu chuẩn nesting 2D bất quy tắc: ESICUP (EURO Special Interest Group on Cutting and
@@ -428,14 +428,14 @@ thêm bộ, thời gian trong giới hạn. Hướng còn lại để nâng đi�
     cuối 2019. https://github.com/Jack000/SVGnest
 14. Ngô Quốc Vinh, Phạm Thành Tâm, Phạm Phương Tùng, Nguyễn Quốc Chí. Thiết kế và phát triển máy cắt
     vải tự động. *Tạp chí Khoa học Trường Đại học Cần Thơ* 59(4):50–56, 2023.
-    doi:10.22144/ctujos.2023.159
+    https://doi.org/10.22144/ctujos.2023.159
 15. K. Abdou, A. F. Ibrahim, K. Binder, M. F. Huber. Nest smarter, not harder: a hybrid vision-based
     deep reinforcement learning agent for packing 2D irregular geometries by rotational placement.
     *Journal of Intelligent Manufacturing* 37(4):1753–1767, 2026 (trực tuyến 2025).
-    doi:10.1007/s10845-025-02620-6
+    https://doi.org/10.1007/s10845-025-02620-6
 16. Nguyễn Hữu Trí, Nguyễn Thị Tú Trinh. Thiết kế phần mềm ghép sơ đồ phục vụ việc giác sơ đồ, tính
     định mức nguyên phụ liệu và lập lệnh cắt trong công nghệ may. *Tạp chí Khoa học Trường Đại học
-    Công Thương TP.HCM* 25(4):80–93, 2025. doi:10.62985/j.huit_ojs.vol25.no4.333
+    Công Thương TP.HCM* 25(4):80–93, 2025. https://doi.org/10.62985/j.huit_ojs.vol25.no4.333
 17. Lectra. *How Song Hong beat the odds with automated cloud nesting and marker making* (nghiên cứu
     tình huống của nhà cung cấp, cập nhật 04/10/2024).
     https://lectra.com/en/library/how-song-hong-beat-the-odds-with-automated-cloud-nesting-and-marker-making
@@ -450,12 +450,12 @@ thêm bộ, thời gian trong giới hạn. Hướng còn lại để nâng đi�
     neighborhoods for the irregular knapsack problem in a circular container. arXiv:2609.38863,
     2026.
 21. A. Tzotzis et al. Neuro-fuzzy framework with CAD-based descriptors for predicting fabric
-    utilization efficiency. *Eng* 6(12):368, 2025. doi:10.3390/eng6120368
+    utilization efficiency. *Eng* 6(12):368, 2025. https://doi.org/10.3390/eng6120368
 22. W. K. Wong, S. Y. S. Leung. Genetic optimization of fabric utilization in apparel manufacturing.
     *International Journal of Production Economics* 114(1):376–387, 2008.
-    doi:10.1016/j.ijpe.2008.02.012
+    https://doi.org/10.1016/j.ijpe.2008.02.012
 23. M. Carrico et al. An inquiry into gradable zero-waste apparel design. *Sustainability*
-    14(1):452, 2022. doi:10.3390/su14010452
+    14(1):452, 2022. https://doi.org/10.3390/su14010452
 24. Ellen MacArthur Foundation. *A New Textiles Economy: Redesigning Fashion's Future – Summary of
     Findings*, 2017, Hình 3, tr. 20.
     https://content.ellenmacarthurfoundation.org/m/7f818b40f06e1afd/original/Summary-of-findings-A-New-Textiles-Economy.pdf
@@ -469,7 +469,7 @@ thêm bộ, thời gian trong giới hạn. Hướng còn lại để nâng đi�
 28. V. Agafonkin. *polylabel*: a fast algorithm for finding the pole of inaccessibility of a polygon.
     Mapbox, 2016. https://github.com/mapbox/polylabel
 29. I. Loshchilov, M. Schoenauer, M. Sebag. Adaptive coordinate descent. *Proc. GECCO 2011*,
-    tr. 885–892. doi:10.1145/2001576.2001697
+    tr. 885–892. https://doi.org/10.1145/2001576.2001697
 30. N. Lohmann. *JSON for Modern C++* (nlohmann/json), phiên bản 3.12.0, giấy phép MIT.
     https://github.com/nlohmann/json
 

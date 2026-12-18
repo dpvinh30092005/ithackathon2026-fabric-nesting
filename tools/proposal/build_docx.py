@@ -35,6 +35,7 @@ if hasattr(sys.stdout, "reconfigure"):
 import docx
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.shared import Cm, Emu
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -102,12 +103,45 @@ SUBSCRIPT_LOG: dict = {}   # lang -> {match: count}, reported by main()
 _current_lang = [None]
 
 
+# Web addresses and arXiv identifiers become clickable links (Word keeps them in the PDF).
+# A URL ends before whitespace; trailing sentence punctuation is not part of it.
+LINK_RE = re.compile(r"https?://[^\s]*[^\s.,;:]|arXiv:\d{4}\.\d{4,5}")
+_doc_part = [None]   # the document part being built, needed to register link targets
+
+
+def link_el(label: str, b, i, sz) -> OxmlElement:
+    target = label if label.startswith("http") else "https://arxiv.org/abs/" + label[6:]
+    rid = _doc_part[0].relate_to(target, RT.HYPERLINK, is_external=True)
+    h = E("w:hyperlink")
+    h.set(qn("r:id"), rid)
+    r = text_run(label, b=b, i=i, sz=sz)
+    rp = r.find(qn("w:rPr"))
+    # schema order inside w:rPr: color before w:sz, underline after w:szCs
+    rp.insert(list(rp).index(rp.find(qn("w:sz"))), E("w:color", val="0563C1"))
+    rp.insert(list(rp).index(rp.find(qn("w:szCs"))) + 1, E("w:u", val="single"))
+    h.append(r)
+    return h
+
+
 def runs_for(segments, sz=BODY_SZ):
-    """segments: [(text, bold, italic)] -> list of w:r; symbols switched to SYMBOL_FONT and
-    math variables like q_t / A_bộ rendered with a real subscript."""
+    """segments: [(text, bold, italic)] -> list of w:r / w:hyperlink; links made clickable,
+    symbols switched to SYMBOL_FONT and math variables like q_t / A_bộ rendered with a real
+    subscript."""
+    out = []
+    for text, b, i in segments:
+        pos = 0
+        for m in LINK_RE.finditer(text):
+            out += _plain_runs(text[pos:m.start()], b, i, sz)
+            out.append(link_el(m.group(0), b, i, sz))
+            pos = m.end()
+        out += _plain_runs(text[pos:], b, i, sz)
+    return out
+
+
+def _plain_runs(text, b, i, sz):
     out = []
     sym = "".join(SYMBOLS)
-    for text, b, i in segments:
+    if text:
         pieces, pos = [], 0
         for m in SUBSCRIPT_RE.finditer(text):
             pieces += [(text[pos:m.start(2) - 1], False), (m.group(2), True)]
@@ -627,6 +661,7 @@ def build(form_docx: Path, lang: str, out_docx: Path):
     assert sorted(sections) == ["B1", "B2", "B3", "B4", "B5", "B6"], sorted(sections)
 
     d = docx.Document(str(form_docx))
+    _doc_part[0] = d.part
     body = d.element.body
     numbering = Numbering(d)
 
