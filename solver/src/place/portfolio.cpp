@@ -28,7 +28,8 @@ VariantResult searchN(const io::Problem& pr, NfpCache& cache, const BlfConfig& c
     const long long ubg = pr.ubGap;
     if (ubg < 1) return r;
     const int top = static_cast<int>(std::min<long long>(ubg, 1000000));
-    int N = static_cast<int>(std::llround(kStartFrac * static_cast<double>(top)));
+    const auto start = pr.targetHint > 0 ? std::min<long long>(top, pr.targetHint) : top;
+    int N = static_cast<int>(std::llround(kStartFrac * static_cast<double>(start)));
     N = std::max(1, std::min(N, top));
     std::map<int, double> len;   // N -> used length (+inf: did not fit in the 3L strip)
     while (true) {
@@ -41,16 +42,22 @@ VariantResult searchN(const io::Problem& pr, NfpCache& cache, const BlfConfig& c
         const double ell = lay ? lay->length : std::numeric_limits<double>::infinity();
         len[N] = ell;
         if (lay) r.strips.emplace(N, *lay);
+        // Clip before integer conversion, including a tiny positive used length.
+        const auto proportional = [&] {
+            const double x = ell > 0 ? N * pr.L / ell : static_cast<double>(top);
+            if (!(x >= 1)) return 1;
+            return x >= top ? top : static_cast<int>(x);
+        };
         int next;
         if (ell <= pr.L) {
             if (N > r.n) { r.n = N; r.feasible = *lay; }
             if (N >= top || len.count(N + 1)) break;
-            next = std::max(N + 1, static_cast<int>(std::floor(N * pr.L / ell)));
+            next = std::max(N + 1, proportional());
             next = std::min(next, top);
             if (len.count(next)) next = N + 1;
         } else {
             if (N <= 1 || len.count(N - 1)) break;
-            next = std::isfinite(ell) ? std::min(N - 1, static_cast<int>(std::floor(N * pr.L / ell))) : N - 1;
+            next = std::isfinite(ell) ? std::min(N - 1, proportional()) : N - 1;
             next = std::max(next, 1);
             if (len.count(next)) next = N - 1;
         }

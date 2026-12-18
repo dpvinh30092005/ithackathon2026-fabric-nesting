@@ -140,3 +140,33 @@ Every row needs explicit Lead approval for its own scope before work. Sequence d
 - **DEFERRED** awaits evidence or priority. **CLOSED** ends an inferior, redundant or unjustified configuration. **SUPERSEDED** identifies its stronger accepted replacement.
 
 For any failed gate, explicitly assess redundancy, unavailable capabilities, prerequisites, compensating mechanisms, transferable assets and what evidence would change the decision. A combined hypothesis must state how the partner could improve accuracy, reliability, search quality or final performance, identify a measurable outcome, isolate each contribution and bound cost and runs. Require fresh review and approval. Preserve the original failure. Default to at most one evidence-backed corrective follow-up per failed slice, never automatic. No tuning after failure, silent replacement of records or reopening by renaming. The present stopping point is documentation review.
+
+## Dated status amendment · 17 December 2026
+
+The [D3-M-P and D3-M1-A catalog amendments](../../../research/Fabric_Nesting_Research_History_v1.0.md#d3-m-p) supersede only the earlier planning status of D3-M. The feasibility review is complete. The isolated single-contact bridge passed local synthetic capability checks. Preserve it as a foundation for a prospective matched construction evaluation, subject to independent acceptance. The Lead authorized [D3-M1-B0 preparation](../../../research/motif.md#d3-m1-b0) only. Keep aggregate and per-input throughput thresholds diagnostic. No real-cohort execution, competitive verdict, M2, D3-B, L0 reopening, integration or qualification approval follows. The previous gates and decisions remain historical evidence.
+
+## Dated status amendment · 18 December 2026
+
+The [B1 closeout](../../../research/motif.md#d3-m1-b1) supersedes only the pending execution status. The Lead resolved winner-only retention before the single frozen wave. Close standalone M and O under their original gates. Neither earned an attributable material win over P. Aggregate excess worsened 0.102% and 0.087% respectively. Penalized WA tied for M and worsened 1.746% for O. Retain the reusable construction and verification components.
+
+U remains an exploratory control. Its 28.995% excess reduction, four extra extracted sets and 9.580% WA reduction coexist with the 000250 strip loss and 000787 sheet loss. The [D3-U-P proposal](../../../research/motif.md#d3-u-p) recommends review of a fixed ordinary/U mix, conditional on a corrected matched control, entry evidence and separate authorization. Preserve B-Main-60, all earlier gates and the [historical verdicts](../../../research/Fabric_Nesting_Research_History_v1.0.md#d3-m1-b1). S1/S2 remain unresolved. M2 and D3-B remain deferred. No implementation, run, promotion or qualification approval.
+
+## Dated status amendment · 18 December 2026 · S1
+
+The Lead accepted the [D3-U-P feasibility review](../../../research/motif.md#d3-u-p). Preserve U2 as the preferred future direction with the exact existing order policy and eight ordinary/eight U slots at their original indices. U1 is rejected. U3, M2 and D3-B remain deferred. B1 remains closed with standalone M and O NO-GO.
+
+**S1 implemented and locally verified, pending independent review.** The approved [publication correction and verification report](../../../docs/S1-publication.md) records the original truncation reproduction, exclusive staging, checked write/flush/close, replacement-only commit, failure reporting and preservation of published counts and bytes under faults and shutdown. Windows NTFS fixtures and 21 independent verdicts passed. POSIX primitive behavior received a Linux smoke check only. The existing Windows post-link DLL-copy issue remains. Preserve B-Main-60 and the original B0/B1 evidence. The S1 verification executable has a separate identity and no competitive standing. S2 remains unresolved. No corrected reference, U2 implementation, benchmark or qualification is authorized by this entry.
+
+## Dated status amendment · 18 December 2026 · S2
+
+The Lead accepted [S1](../../../docs/S1-publication.md) within the tested Windows NTFS publication and failure model. Native POSIX qualification, packaging and unsupported filesystem durability remain separate.
+
+**S2 set-count correction implemented and locally verified, pending independent review.** The [capacity proof, consumer inventory and regression record](../../../docs/S2-bounds.md) supersede the use of nominal area and sampled offsets as hard ceilings. Use the tolerated sheet and lower enclosures from original geometry and disjoint half-gap expansions. Retain the legacy estimate only as an initial phase-one hint. The translated exact rectangle and six-decimal tolerance witness each change the old zero ceiling to one. Neither scoring rules nor publication, BLF ordering or GLS acceptance policies changed.
+
+Qualification remains open for exact-fit candidate coverage and checker equivalence. The unchanged BLF and GLS margins exclude a demonstrated equality-only placement. Binary threshold and large-offset diagnostic differences require separate review. Preserve all prior reference identities. The S2 verification CLI carries no benchmark standing. No corrected reference, U2 implementation, integrated run or qualification decision follows.
+
+## Dated status amendment · 18 December 2026 · S2-Q
+
+The Lead accepted S2 within its mathematical and numerical assumptions. [S2-Q qualification](../../../docs/S2-Q.md) is complete locally and awaits independent architecture review. Local Python scoring now gives zero waste on the translated exact rectangle and applies the strict 0.01 mm² comparison to reported totals. Preserve both scoring identities and historical verdicts. The clearance endpoint remains sensitive to double operation order. BLF and GLS retain their insets and all proxy and publication checks remain unchanged. Prescribed contacts were tested only in fixtures.
+
+A narrowly matched Windows NTFS development reference can be prepared separately before broader release qualification, conditional on an explicit unchanged-construction decision, pinned scoring, full penalty and timing accounting and reconciliation of retained outputs. An unexplained disagreement blocks comparison. No reference preparation, freeze, execution, production contact fallback or U2 implementation was performed. Preserve the accepted eight ordinary/eight U proposal at original indices and all prior research dispositions.

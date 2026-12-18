@@ -790,3 +790,45 @@ Before moving to another implementation direction after any investigation, the c
 9. Link the catalog entry from the detailed research document and check links in both directions. Keep earlier records immutable. Add dated amendments or a new version when evidence changes a conclusion.
 
 The 15–17 December consolidation leaves historical reports unchanged. Their references point outward from this catalog. The updated [L0 report](lookahead.md) links back to its record.
+
+## 13. Dated amendments for complementary construction
+
+### D3-M-P
+
+17 December 2026 · **COMPLETED — RESEARCH EVIDENCE**. The earlier D3-M disposition records the pre-approval state. The Lead authorized the feasibility assessment and subsequently approved amended Level A only. The [architecture summary and original report fingerprint](motif.md#authority-and-change-boundary) refer to the external D3-M-P report, SHA-256 `61E7F63CBF6F2CA37FF5065FEC6CBC480644EED5078045FA120270C9F6340AA3`.
+
+The review at QTest1 `a53b9ef1acd19418a3c68e83a105fc8a6bf0fd70` identified the partial-demand limitation of ordinary fixed-prefix BLF. It compared one nonlocal cross-type contact, order-only selection and repeated allocation against R-PAIR, R-TILE, I-PAIR, I-BLOCK, I-HOLE, I-START and D3-P/L0. A protected ordinary witness and identical selected-order control can isolate explicit contact enforcement. Independent output transforms alone would repeat part of I-BLOCK. Planning used archived development observations and proposed a bounded screen. No treatment, timing, set gain or WA improvement was measured. No production promotion.
+
+### D3-M1-A
+
+17 December 2026 · **CONTINUE AS FOUNDATION** for the specific proposed M1-B construction comparison, subject to independent acceptance. Local capability PASS. The Lead provisionally accepted this evidence for preparation. No competitive verdict or production authorization.
+
+[Detailed mechanism](motif.md#what-the-prototype-does) and [fixtures](motif.md#deterministic-results) at the same base plus [the original working and binary hashes](motif.md#sha-256-of-final-files). GCC 16.2 Release -O2, synthetic fixed N. O and M chose the same nonlocal token, checked NFP contact, witness and order. M inserted the verified contact once and finished residual demand with ordinary BLF. O used ordinary B placement. The native gap was 1.0001 mm. M reproduced R in four cases, O in zero. Strip O/M in mm was 131.0061/100.0001 for upright and rotated square pockets, 123.2414/100.0001 for the disk and 232.0121/201.0061 for two sets. Valid sheet counts tied at 1, 1, 1 and 2. No real-data comparison. No projection to runtime or WA.
+
+[Evidence and limits](motif.md#regression-matrix) include 32 ordinary cold/warm parity comparisons, 3,184 final assertions, 51,925 native and 696 L0 checks, 76 pytest tests, 369 differential cases with 85 stricter native gaps and 12 stricter bounds, zero unexpected disagreements and 78/78 independent verdicts across 16 motif and ten L0 files. Original fixture executable SHA-256 `F170C3442B7D8D1638E765373A2E7FBCCAA0E0675E559A6EAB3B46186BBCEA15`. The numeric-ID negative case failed native reparsing as expected. The brief calls IDs names and shows strings. Numeric permission is unresolved. The standard winpthread packaging issue remains open. Neither issue was corrected.
+
+Retain the residual ledger, bounded selector, witness checks, controlled replay, insertion and tests independently of a later standalone result. The [B0 protocol](motif.md#d3-m1-b0) preserves selection and tests whether any pose advantage survives equal budgets versus P, O and U. B1 awaits separate approval. A failed result must stand. Multiple same-anchor poses do not justify M2. Require observed competition at distinct useful anchors or a demonstrated blocked later opportunity and a matched ablation before revisiting allocation. No change to L0, D3-B, S1/S2 or integration.
+
+<a id="d3-m1-b1"></a>
+### D3-M1-B1 · 18 December 2026 · standalone M and O closed
+
+The [verified closeout and per-case ledger](motif.md#d3-m1-b1) resolve the earlier pending B1 status. The Lead accepted winner-only retention before the single 30-launch wave. The interruption consumed zero launches. [Protocol](../runs/d3-m1-b0-20261217/protocol.json) SHA-256 `ac774eacc88e41a8dd81bb094e473e4d66a51ef129048e878eed1a32a4bf0f1a`. The [201-entry manifest](../runs/d3-m1-b1/SHA256SUMS) and [archive](../runs/d3-m1-b1-evidence.zip) agree. All 258 completions had native certification. Only 60 retained winner files received independent serialized checks. Three checkers per file plus three original-sheet checks on the crossing strip give 183 passing verdicts. No coordinate claims for non-winners.
+
+**M NO-GO.** Against P, zero attributable material wins, +0.102% aggregate excess and tied penalized WA. All 59 common O/M indices changed partner placement with matching order and preserved M witness. Fifty strip lengths tied. Incremental and alternative-control gates failed. **O NO-GO** independently, with zero attributable material wins against P, +0.087% aggregate excess and +1.746% penalized WA. Both lost U's crossing. Preserve the [frozen gate verdicts](../runs/d3-m1-b1/review/gates.json), original prospective gates and the Level A infrastructure. Demand identities, stable residual sequences, checked insertion, contact and witness fixtures, independent validation and matched accounting remain useful separately.
+
+**U exploratory control.** Relative to P, aggregate excess −28.995%, area-weighted excess −36.600%, four more extracted sets and penalized WA −9.580%. Four material strip wins including the full 000972 crossing, one neutral and a material loss on 000250. One fewer extracted set on 000787 despite a shorter strip. At 57 common indices U was shorter/equal/longer 27/11/19 times. No predeclared U promotion gate or production change.
+
+<a id="d3-u-p"></a>
+### D3-U-P · 18 December 2026 · feasibility only
+
+The [source-backed proposal](motif.md#d3-u-p) favors a fixed mixed 16-slot portfolio under the actual variable-target search and GLS clock. One stable order rotation needs no compatibility ranking or contact insertion. Replacement risks losing ordinary winners. Adaptive allocation lacks a measured need. Proposed development cases 000065, 000076, 000168 and 000286 are disjoint from both discovery screens and the B-Main quartet. Entry requires separate approval, corrected matched reference, deterministic parity, traceable starts and a new freeze. No new experiment, holdout access or implementation. S1/S2 remain unresolved. M2 and D3-B remain deferred.
+
+### S1 acceptance and S2 qualification · 18 December 2026
+
+The Lead accepted the [S1 publication checkpoint](../docs/S1-publication.md) within its demonstrated local NTFS scope. The [S2 correctness report](../docs/S2-bounds.md) separates conservative original-area and gap-aware count ceilings from the legacy starting estimate. It records a translated exact-fit counterexample, a six-decimal tolerance witness, a concave-channel failure of the convex perimeter diagnostic and the remaining equality-boundary search limitation. Nineteen targeted cases produced 57 independent reader verdicts, including deliberate rejections. No accepted count exceeded the corrected ceiling.
+
+These are correctness findings. Retain the historical B-Main, B0 and B1 evidence, L0 and other negative results, closed standalone M/O and the accepted U2 feasibility design. U1 remains rejected and U3, M2 and D3-B deferred. Future comparisons need a separately approved reference identity with matched bounds and budgets. No promotion, refreeze or new competitive run.
+
+## 18 December 2026 · S2-Q local scoring and contact qualification
+
+[Qualification and evidence](../docs/S2-Q.md) follow accepted S2. The preserved local checker gave WA 64 on the translated witness. The corrected version gives 0, with unchanged validity and count across 57 saved verdicts. The written gap endpoint and the conservative construction misses are characterized separately. Seven fixture-only contacts passed every reader. The live Python checker identity changes, leaving original B0/B1, B-Main, M1, U feasibility and earlier negative evidence intact. No competitive launch, corrected baseline or promotion. Independent review precedes any new matched control.

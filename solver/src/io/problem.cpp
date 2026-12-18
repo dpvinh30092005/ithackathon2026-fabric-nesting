@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "io/capacity.hpp"
 #include "geom/offset.hpp"
 #include "geom/poles.hpp"
 
@@ -96,8 +97,15 @@ Problem parseProblem(const std::string& text, bool buildShapes) {
         t.quantity = static_cast<int>(p["quantity"].get<long long>());
         if (p.contains("vertices")) {
             t.P = parseVertices(p["vertices"], id);
-            const double sa = geom::signedArea(t.P);
-            if (!(std::fabs(sa) > 0.0)) bad("piece " + id + ": polygon has zero area");
+            double sa = geom::signedArea(t.P);
+            // A large common translation can corrupt even a positive raw sum.
+            const auto range = capacity::polygonArea(t.P);
+            if (!std::isfinite(sa) || sa == 0.0 || std::fabs(sa) < range.lo || std::fabs(sa) > range.hi) {
+                auto local = t.P;
+                for (auto& v : local) v = v - t.P.front();
+                sa = geom::signedArea(local);
+            }
+            if (!std::isfinite(sa) || sa == 0.0) bad("piece " + id + ": zero or unrepresentable area");
             t.area = std::fabs(sa);
             t.c = geom::centroid(t.P);
             t.orig.resize(t.P.size());
@@ -128,9 +136,7 @@ Problem parseProblem(const std::string& text, bool buildShapes) {
         pr.types.push_back(std::move(t));
     }
     if (!(pr.setArea > 0)) bad("total set area is zero");
-    pr.ub = static_cast<long long>(std::floor(pr.L * pr.W / pr.setArea));
-    pr.ubGap = static_cast<long long>(std::floor((pr.L + 1) * (pr.W + 1) / offsetSum));
-    if (pr.ubGap > pr.ub) pr.ubGap = pr.ub;
+    capacity::setBounds(pr, offsetSum);
     return pr;
 }
 

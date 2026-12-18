@@ -935,3 +935,11 @@ The gain is +4 sets out of 116 files that changed n in either direction, i.e. ru
 (§13.2: about 5 of 50 files flip between identical runs; scaled to 1000 files the WA spread of
 default runs is several 1e6). It is not distinguishable from noise and costs 1.2 s of phase 1,
 so the defaults stay `--variants 16`, `startSort=0`. The prototype flags stay available (off).
+
+## S1 publication checkpoint · 18 December 2026
+
+The [S1 implementation and fault matrix](S1-publication.md) supersede the old fixed temporary path and direct-write fallback. Under the same mutex, the CLI serializes to an exclusively created sibling, checks the complete write, flush and close, then requests one same-directory replacement. Only a successful replacement permits updated counts or a successful strict callback. Publication errors latch exit 2, including watchdog shutdown. The tested Windows sharing denial retained the incumbent. No change to acceptance rules or search. See the platform and packaging limitations before using any new reference.
+
+## S2 capacity checkpoint · 18 December 2026
+
+The [S2 proof and numerical inventory](S2-bounds.md) supersede earlier hard count formulas. The original-geometry area cap now encloses the tolerated sheet upward and the aggregate demand downward. A second cap applies the planar Brunn–Minkowski inequality independently to each required occurrence at a conservative half-gap. Search uses the smaller certified ceiling. The previous estimate only selects the initial target scale. Keep search limits, inset margins and sampled offsets separate from proofs of infeasibility. Exact-fit coverage and checker equivalence remain open.

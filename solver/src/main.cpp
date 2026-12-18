@@ -23,8 +23,6 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <set>
@@ -34,6 +32,7 @@
 #include <nlohmann/json.hpp>
 
 #include "io/layout.hpp"
+#include "io/publication.hpp"
 #include "opt/explore.hpp"
 #include "io/problem.hpp"
 #include "place/blf.hpp"
@@ -100,8 +99,7 @@ int runValidate(const std::string& inPath, const std::string& layoutPath) {
     return valid ? 0 : 1;
 }
 
-// The output file and the summary of the layout it holds. Every write goes to <path>.tmp and is
-// renamed over <path>, under the mutex, so the file always holds a complete validated layout.
+// The same mutex protects file replacement, its metadata and the watchdog snapshot.
 struct Output {
     std::mutex m;
     std::string path;
@@ -112,23 +110,23 @@ struct Output {
     std::string extra;   // phase-2 keys appended to the final summary line
     double setArea = 0, L = 0, W = 0;
 
-    void writeLocked(const std::string& text) {
-        const std::string tmp = path + ".tmp";
-        {
-            std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-            if (!f) throw io::InputError("cannot open output " + tmp);
-            f << text;
-            f.close();
-            if (!f) throw io::InputError("write failed: " + tmp);
+    // Sticky even if an exception is caught by a phase-two worker.
+    bool publicationFailed = false;
+
+    void writeLocked(const io::Problem& pr, const std::vector<validate::Placement>& items) {
+        try {
+            io::publishFile(path, io::layoutJson(pr, items));
+        } catch (...) {
+            publicationFailed = true;
+            throw;
         }
-        std::error_code ec;
-        std::filesystem::rename(tmp, path, ec);
-        if (ec) {   // fall back to a direct write
-            std::ofstream f(path, std::ios::binary | std::ios::trunc);
-            if (!f) throw io::InputError("cannot open output " + path);
-            f << text;
-            std::filesystem::remove(tmp, ec);
-        }
+    }
+
+    [[noreturn]] void watchdogExit() {
+        std::lock_guard<std::mutex> lk(m);
+        std::fprintf(stderr, "nest: watchdog: time limit reached, exiting with the last validated layout\n");
+        summaryLocked(" watchdog=1");
+        std::_Exit(publicationFailed ? 2 : 0);
     }
 
     void summaryLocked(const char* extra) const {
@@ -168,7 +166,7 @@ void publish(Output& out, const io::Problem& pr, std::vector<validate::Placement
     const int n = items.empty() ? 0 : rep.sets;
     std::lock_guard<std::mutex> lk(out.m);
     if (n <= out.n) return;   // the empty layout is already on disk
-    out.writeLocked(io::layoutJson(pr, items));
+    out.writeLocked(pr, items);
     out.n = n;
     out.n0 = n0;
     out.variant = variant;
@@ -190,7 +188,7 @@ bool publishStrict(Output& out, const io::Problem& pr, std::vector<validate::Pla
     }
     std::lock_guard<std::mutex> lk(out.m);
     if (N <= out.n) return false;
-    out.writeLocked(io::layoutJson(pr, items));
+    out.writeLocked(pr, items);
     out.n = N;
     return true;
 }
@@ -271,9 +269,11 @@ int main(int argc, char** argv) {
     // The empty layout is valid (n = 0): put it on disk before anything can go wrong.
     try {
         std::lock_guard<std::mutex> lk(out.m);
-        out.writeLocked(io::layoutJson(io::Problem{}, {}));
-    } catch (const io::InputError& e) {
-        fail(e.what());
+        out.writeLocked(io::Problem{}, {});
+    } catch (const std::exception& e) {
+        fail(std::string("initial publication failed: ") + e.what());
+    } catch (...) {
+        fail("initial publication failed: unknown exception");
     }
 
     // Watchdog: at the hard deadline, leave the last validated layout on disk and exit.
@@ -283,10 +283,7 @@ int main(int argc, char** argv) {
     std::thread watchdog([&]() {
         std::unique_lock<std::mutex> lk(wm);
         if (wcv.wait_until(lk, hardEnd, [&] { return done; })) return;
-        std::lock_guard<std::mutex> olk(out.m);   // never exit in the middle of a write
-        std::fprintf(stderr, "nest: watchdog: time limit reached, exiting with the last validated layout\n");
-        out.summaryLocked(" watchdog=1");
-        std::_Exit(0);
+        out.watchdogExit();
     });
     auto stopWatchdog = [&]() {
         {
@@ -400,6 +397,7 @@ int main(int argc, char** argv) {
     {
         std::lock_guard<std::mutex> lk(out.m);
         out.summaryLocked(out.extra.c_str());
+        if (out.publicationFailed) rc = 2;
     }
     return rc;
 }

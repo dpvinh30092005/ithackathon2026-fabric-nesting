@@ -42,10 +42,11 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from checker import check  # noqa: E402
+from checker import check, polygon_area  # noqa: E402
 
 DEFAULT_DATA = os.path.join(ROOT, "data", "raw", "train")
 DEFAULT_SOLVER = os.path.join(ROOT, "build", "nest.exe")
@@ -53,26 +54,25 @@ DEFAULT_RUNS = os.path.join(ROOT, "runs")
 
 BASE_COLUMNS = ["file", "n", "valid", "WA", "utilization", "time_s", "timeout", "returncode",
                 "ub", "ub_gap", "n_over_ub_gap", "A_set", "n_errors", "first_error", "sheet_area"]
-WA_TIE = 0.01  # mm^2: contest tie tolerance on WA per file
+WA_TIE = 0.01  # mm^2: strict threshold on totals, also used for file diagnostics
 _KV = re.compile(r"([A-Za-z_][A-Za-z0-9_.\-]*)=(\S+)")
 
 
 # ---------------------------------------------------------------------------- bounds
 def _poly_area_perimeter(verts) -> tuple[float, float]:
     n = len(verts)
-    a = p = 0.0
+    p = 0.0
     for k in range(n):
         x0, y0 = float(verts[k][0]), float(verts[k][1])
         x1, y1 = float(verts[(k + 1) % n][0]), float(verts[(k + 1) % n][1])
-        a += x0 * y1 - x1 * y0
         p += math.hypot(x1 - x0, y1 - y0)
-    return abs(a) / 2.0, p
+    return polygon_area(verts), p
 
 
 def piece_area_perimeter(piece: dict) -> tuple[float, float]:
     if "radius" in piece:
         r = float(piece["radius"])
-        return math.pi * r * r, 2.0 * math.pi * r
+        return math.pi * r ** 2, 2.0 * math.pi * r
     return _poly_area_perimeter(piece["vertices"])
 
 
@@ -84,13 +84,14 @@ def bounds(inp: dict) -> dict:
     whose area is (L+1)(W+1).
     """
     L, W = float(inp["L"]), float(inp["W"])
-    a_set = 0.0
+    areas = []
     a_gap = 0.0
     for pc in inp["pieces"]:
         q = int(pc["quantity"])
         a, per = piece_area_perimeter(pc)
-        a_set += q * a
+        areas.append(q * a)
         a_gap += q * (a + 0.5 * per + math.pi * 0.25)
+    a_set = math.fsum(areas)
     return {"A_set": a_set,
             "ub": math.floor(L * W / a_set) if a_set > 0 else 0,
             "ub_gap": math.floor((L + 1.0) * (W + 1.0) / a_gap) if a_gap > 0 else 0}
@@ -185,7 +186,7 @@ def run_one(path: str, out_dir: str, solver: str, extra: list[str], timeout: flo
            "utilization": round(float(res["utilization"]), 6), "time_s": round(elapsed, 3),
            "timeout": timed_out, "returncode": rc, "ub": b["ub"], "ub_gap": b["ub_gap"],
            "n_over_ub_gap": round(n / b["ub_gap"], 6) if b["ub_gap"] else 0.0,
-           "A_set": round(b["A_set"], 6), "n_errors": len(res["errors"]),
+           "A_set": b["A_set"], "n_errors": len(res["errors"]),
            "first_error": res["errors"][0] if res["errors"] else "", "sheet_area": sheet}
     for k, v in kv.items():
         row["solver_" + k] = v
@@ -220,7 +221,7 @@ def summarize(rows: list[dict]) -> dict:
     if m == 0:
         return {"files": 0}
     times = [r["time_s"] for r in rows]
-    total_wa = sum(float(r["WA"]) for r in rows)
+    total_wa = math.fsum(float(r["WA"]) for r in rows)
     sheets = [float(r["sheet_area"]) for r in rows if r.get("sheet_area") not in (None, "")]
     total_sheet = sum(sheets) if len(sheets) == m else None
     return {"files": m,
@@ -238,7 +239,7 @@ def format_summary(s: dict) -> str:
     if not s.get("files"):
         return "no files"
     wa_pct = f"{s['WA_pct']:.3f}%" if s.get("WA_pct") is not None else "-"
-    items = [("total WA", f"{s['total_WA']:.1f}"), ("WA/sheet", wa_pct),
+    items = [("total WA", f"{s['total_WA']:.6f}"), ("WA/sheet", wa_pct),
              ("files", f"{s['files']}"), ("valid", f"{s['valid_pct']:.1f}%"),
              ("mean n", f"{s['mean_n']:.3f}"), ("mean n/ub_gap", f"{s['mean_n_over_ub_gap']:.4f}"),
              ("mean util", f"{s['mean_utilization']:.4f}"),
@@ -289,7 +290,10 @@ def compare(rows: list[dict], prev_csv: str) -> dict:
             prev[r["file"]] = r
     gained, lost, same, new = [], [], [], []
     wa_better, wa_worse, wa_same = [], [], []
-    wa_before = wa_after = 0.0
+    # Compare reported decimal scores before rounding for display. A difference
+    # of exactly 0.01 is significant, even on a large common total.
+    wa_before = wa_after = Decimal(0)
+    threshold = Decimal(str(WA_TIE))
     wa_missing = []
     for r in rows:
         p = prev.get(r["file"])
@@ -303,23 +307,28 @@ def compare(rows: list[dict], prev_csv: str) -> dict:
         if wa_now is None or wa_prev is None:
             wa_missing.append(r["file"])
             continue
-        wa_before += wa_prev
-        wa_after += wa_now
-        dwa = wa_now - wa_prev
-        item = (r["file"], n_prev, n_now, dwa)
-        (wa_better if dwa < -WA_TIE else wa_worse if dwa > WA_TIE else wa_same).append(item)
+        # Keep CSV spellings when present, including low-order decimal digits.
+        before = Decimal(str(p["WA"] if _num(p.get("WA")) is not None else wa_prev))
+        after = Decimal(str(r["WA"] if _num(r.get("WA")) is not None else wa_now))
+        wa_before += before
+        wa_after += after
+        dwa = after - before
+        item = (r["file"], n_prev, n_now, float(dwa))
+        (wa_better if dwa <= -threshold else wa_worse if dwa >= threshold else wa_same).append(item)
     wa_better.sort(key=lambda x: x[3])
     wa_worse.sort(key=lambda x: -x[3])
     return {"gained": gained, "lost": lost, "same": same, "not_in_previous": new,
             "delta_total": sum(g[2] - g[1] for g in gained + lost),
-            "WA_before": wa_before, "WA_after": wa_after, "WA_delta": wa_after - wa_before,
+            "WA_before": float(wa_before), "WA_after": float(wa_after), "WA_delta": float(wa_after - wa_before),
+            "WA_matched_tie": (abs(wa_after - wa_before) < threshold
+                               if not wa_missing and (wa_better or wa_same or wa_worse) else None),
             "WA_better": wa_better, "WA_worse": wa_worse, "WA_same": wa_same,
             "WA_top_improved": wa_better[:5], "WA_missing": wa_missing}
 
 
 def format_compare(c: dict, prev_csv: str) -> str:
     out = [f"compare vs {prev_csv}",
-           f"  total WA {c['WA_before']:.1f} -> {c['WA_after']:.1f}, delta {c['WA_delta']:+.1f} "
+           f"  total WA {c['WA_before']:.6f} -> {c['WA_after']:.6f}, delta {c['WA_delta']:+.6f} "
            f"(negative = better)",
            f"  WA per file: better {len(c['WA_better'])}, worse {len(c['WA_worse'])}, "
            f"same {len(c['WA_same'])} (tie tol {WA_TIE:g} mm^2)",

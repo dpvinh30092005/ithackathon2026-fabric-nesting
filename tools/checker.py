@@ -28,6 +28,7 @@ import math
 import numbers
 import sys
 from collections import Counter, defaultdict
+from decimal import Decimal, localcontext
 
 import numpy as np
 import shapely
@@ -50,9 +51,21 @@ def _is_int(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
-def _shoelace(P: np.ndarray) -> float:
-    x, y = P[:, 0], P[:, 1]
-    return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))
+def polygon_area(vertices) -> float:
+    """Local scoring only. Translate before taking cross products.
+
+    Use the decimal spellings of parsed input numbers, independent of the
+    floating geometry used to fit, check and measure submitted placements.
+    """
+    with localcontext() as ctx:
+        ctx.prec = 50
+        x0, y0 = (Decimal(str(v)) for v in vertices[0])
+        px = py = twice = Decimal(0)
+        for x, y in vertices[1:]:
+            dx, dy = Decimal(str(x)) - x0, Decimal(str(y)) - y0
+            twice += px * dy - py * dx
+            px, py = dx, dy
+        return float(abs(twice) / 2)
 
 
 def _parse_points(raw, what: str):
@@ -100,7 +113,7 @@ def _parse_input(inp) -> tuple[float, float, dict]:
                 raise ValueError(err)
             if len(P) < 3:
                 raise ValueError(f"input piece {pid!r}: fewer than 3 vertices")
-            specs[pid] = {"kind": "poly", "P": P, "qty": q, "area": abs(_shoelace(P))}
+            specs[pid] = {"kind": "poly", "P": P, "qty": q, "area": polygon_area(pc["vertices"])}
     return float(L), float(W), specs
 
 
@@ -133,7 +146,7 @@ def check(inp: dict, out: dict, max_errors: int | None = DEFAULT_MAX_ERRORS) -> 
     except (ValueError, AttributeError, TypeError) as e:
         return {"valid": False, "n": 0, "WA": None, "utilization": 0.0, "errors": [f"bad input: {e}"]}
     sheet = L * W
-    a_set = sum(s["qty"] * s["area"] for s in specs.values())
+    a_set = math.fsum(s["qty"] * s["area"] for s in specs.values())
 
     def result(valid: bool, n: int) -> dict:
         errs = errors

@@ -89,7 +89,34 @@
 - `research/lookahead_run.py` — frozen manifest, Windows supervision, independent checks and accounting
 - `solver/tests/test_lookahead.cpp` and [verification record](research/lookahead.md) — deterministic L0-A/B fixtures, frozen L0-C protocol and NO-GO closeout
 
+### D3-M1-A complementary construction
+
+- `research/motif.hpp` and `research/motif.cpp` — token accounting, bounded partner selection, witness checks and certification
+- `solver/src/place/blf.cpp` — isolated D3_MOTIF sequence bridge and checked insertion
+- `solver/tests/test_motif.cpp` and [verification record](research/motif.md) — synthetic fixtures, parity, independent validation and review proposals
+- `research/motif_driver.cpp` and `research/motif_run.py` — opt-in five-arm process, frozen manifest, supervision and separate ordering/contact gates. See [B0 protocol](research/motif.md#d3-m1-b0).
+
 ### Implementation plan and research history
 
 - [Implementation Plan v1.5](AI/decisions_log/12_15/Fabric_Nesting_Implementation_Plan_v1.5.md) — active architecture, correctness requirements, research decisions and approval gates
 - [Research History v1.0](research/Fabric_Nesting_Research_History_v1.0.md) — investigation records, evidence limits, reusable components and reconsideration criteria
+
+### S1 publication · 18 December 2026
+
+- [publication.hpp](solver/src/io/publication.hpp) and [publication.cpp](solver/src/io/publication.cpp) — checked sibling staging and same-directory CLI output replacement.
+- [test_publication.cpp](solver/tests/test_publication.cpp) — isolated fault, concurrency, cancellation and watchdog fixtures.
+- [S1-publication.md](docs/S1-publication.md) — defect reproduction, implementation, verification, platform limits and reference identity.
+
+### S2 capacity qualification · 18 December 2026
+
+- [capacity.hpp](solver/src/io/capacity.hpp) — original-geometry interval area, separated expansion capacity and initial target hint.
+- [test_capacity.cpp](solver/tests/test_capacity.cpp) — arithmetic, parser, cancellation, exact-fit and target-selection checks.
+- [check_capacity.py](solver/tests/check_capacity.py) — synthetic witness generation, decimal reference and independent serialized checks.
+- [S2-bounds.md](docs/S2-bounds.md) — source inventory, mathematical proof, evidence and unresolved qualification limits.
+
+### 18 December 2026 · S2-Q
+
+- [S2-Q.md](docs/S2-Q.md) — local scoring, serialized clearance and boundary-contact qualification.
+- [test_s2q_scoring.py](tools/tests/test_s2q_scoring.py) — translation, complete sets, penalties and strict comparison regressions for checker and bench.
+- [test_s2q_boundary.cpp](solver/tests/test_s2q_boundary.cpp) — standalone contact probe using existing BLF, IFP, proxies and native certification.
+- [check_s2q.py](solver/tests/check_s2q.py) — synthetic inputs, decimal oracle and independent serialized reader checks.

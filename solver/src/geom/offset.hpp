@@ -32,8 +32,8 @@ Ring simplifyOutward(const Ring&, double maxAreaFrac);
 // r / cos(pi/n), so it contains the disk of radius r.
 Ring circumscribedPolygon(Vec2 c, double r, int n = 32);
 
-// Lower bound on the area of the exact delta-offset (for ub_gap, ALGO §1 correction): Clipper2
-// round offset by delta - 5e-4 (inscribed arcs), net area of all loops.
+// Historical name. Round offset by delta - 5e-4 and sum the signed loops.
+// A search estimate only: no certified area enclosure after quantization.
 double offsetAreaLowerBound(const Ring&, double delta);
 
 }  // namespace geom

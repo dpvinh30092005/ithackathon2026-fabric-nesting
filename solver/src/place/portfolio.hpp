@@ -16,7 +16,7 @@ namespace place {
 constexpr int kNumVariants = 16;
 constexpr int kMaxRuns = 5;          // BLF runs per variant once a feasible N is known
 constexpr int kMaxRunsNoFeasible = 12;
-constexpr double kStartFrac = 0.79;  // N-search start: round(0.79 * ub_gap)
+constexpr double kStartFrac = 0.79;  // N-search start fraction of the heuristic scale
 
 struct VariantResult {
     int n = 0;                          // largest N whose BLF length <= L (0: none found)
@@ -26,7 +26,7 @@ struct VariantResult {
     bool cut = false;                   // the deadline stopped the search
 };
 
-// §4 N-search: start at clamp(round(0.79 ub_gap), 1, ub_gap); feasible (length <= L) moves up,
+// §4 N-search: start at clamp(round(0.79 * hint), 1, top); feasible (length <= L) moves up,
 // infeasible moves down (with a proportional jump N*L/length when it is further than one step);
 // stops at the first sign change, at ub_gap, or after kMaxRuns runs (kMaxRunsNoFeasible while no
 // feasible N is known).

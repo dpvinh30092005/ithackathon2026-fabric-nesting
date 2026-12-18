@@ -29,7 +29,7 @@ struct PieceType {
     geom::Ring orig;         // P - c, made CCW; empty for circles (use radius)
     double area = 0.0;       // exact area (pi r^2 for circles)
     double perimeter = 0.0;
-    double offsetArea = 0.0; // lower bound on the area of the exact 0.5 mm offset (for ub_gap)
+    double offsetArea = 0.0; // 0.5 mm offset estimate for the starting target only
     geom::Ring nfpShape;     // inflateMiter(col.ring, 0.001), local frame
     collide::Shape col;      // colShape = simplifyOutward(inflateMiter(orig, 0.501), 0.0025)
     std::array<std::vector<double>, 4> angles;   // indexed by geom::AnglePolicy
@@ -40,8 +40,9 @@ struct Problem {
     std::vector<PieceType> types;
     double setArea = 0.0;     // A_set
     long long perSet = 0;     // pieces per set
-    long long ub = 0;         // floor(L*W / A_set)
-    long long ubGap = 0;      // min(ub, floor((L+1)(W+1) / sum q * offsetArea))
+    long long ub = 0;         // tolerated sheet / original area (LLONG_MAX if unavailable)
+    long long ubGap = 0;      // min(ub, separated expansion capacity)
+    long long targetHint = 0; // heuristic starting scale only, zero if unset
     int typeIndex(const std::string& id) const;   // -1 if absent
 };
 

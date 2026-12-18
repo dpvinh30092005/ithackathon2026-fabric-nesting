@@ -10,6 +10,12 @@
 
 #include "collide/grid.hpp"
 #include "geom/polygon.hpp"
+#ifdef D3_MOTIF
+#ifdef D3_LOOKAHEAD
+#error "Choose one research object"
+#endif
+#include "motif.hpp"
+#endif
 #ifdef D3_LOOKAHEAD
 #include "lookahead.hpp"
 #include <limits>
@@ -22,7 +28,7 @@ namespace {
 
 constexpr double kTieTol = 1e-6;   // mm: criterion values closer than this tie (then lower y wins)
 
-#ifndef D3_LOOKAHEAD
+#if !defined(D3_LOOKAHEAD) && !defined(D3_MOTIF)
 uint64_t splitmix(uint64_t& s) {
     uint64_t z = (s += 0x9E3779B97F4A7C15ULL);
     z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
@@ -57,7 +63,7 @@ collide::Shape translatedShape(const collide::Shape& s, geom::Vec2 d) {
     return o;
 }
 
-#ifndef D3_LOOKAHEAD
+#if !defined(D3_LOOKAHEAD) && !defined(D3_MOTIF)
 // Longest side of the minimum-area bounding rectangle (the mbr4 primary angle puts it on x).
 double mbrLength(const io::PieceType& T) {
     if (T.isCircle) return 2 * T.radius;
@@ -584,6 +590,103 @@ Audit audit(const io::Problem& pr, NfpCache& cache, int sets, BlfConfig cfg, siz
     return a;
 }
 }  // namespace l0
+#elif defined(D3_MOTIF)
+namespace motif {
+collide::Shape proxy(const KindInfo& k, geom::Vec2 p) { return translatedShape(k.col, p); }
+namespace {
+// A check is bound to an exact integer pose in an immutable selection made
+// by discover() on this call. Never accept a caller-supplied fixed prefix.
+void insertContact(Blf& engine, const Kinds& kinds, int policy, const Selection& s,
+                   const Sequence& order, Layout& out, BlfStats& stats, Metrics& m) {
+    if (!s.checks.accepted() || out.items.size() != 1 || m.commits != 0 ||
+        !(order.at(1) == s.b.token) || !(order.at(2) == s.r.token) ||
+        !(gridPose(kinds, policy, order[0], out.items[0]) == s.a)) throw Status::error;
+    const auto pl = world(kinds, policy, s.b);
+    if (!(gridPose(kinds, policy, order[1], pl) == s.b)) throw Status::error;
+    engine.addFixed(pl);
+    out.items.push_back(pl);
+    engine.noteLength(pl.p.x + kinds[s.b.kind].origBox.x1);
+    ++stats.placements;
+    ++m.commits;
+}
+
+Certified build(const io::Problem& pr, NfpCache& cache, int n, BlfConfig cfg, Run run, Result& result) {
+    run.poll(Stage::start);
+    auto& order = result.sequence;
+    order = tokens(pr, n, cfg);
+    auto engine = std::make_unique<Blf>(pr, cache, cfg, 0, run.deadline);
+    Certified candidate;
+    auto& out = candidate.layout;
+    auto& stats = result.stats;
+    auto ordinary = [&](Token token) {
+        run.poll(Stage::place);
+        const bool ok = engine->place(token.type, out.items, stats);
+        run.poll(Stage::placed);
+        if (!ok) throw Status::exhausted;
+    };
+
+    if (run.mode != Mode::ordinary && order.size() >= 2) {
+        const auto& kinds = cache.kinds();
+        ordinary(order[0]);
+        ordinary(order[1]);  // tentative R. Promote it in place only on completed fallback.
+        const Pose a = gridPose(kinds, cfg.policy, order[0], out.items[0]);
+        const Pose r = gridPose(kinds, cfg.policy, order[1], out.items[1]);
+        result.discovery = Discovery::searching;
+        result.selected = discover(pr, cache, n, cfg, order, a, r, result.metrics, run);
+        result.discovery = result.selected ? Discovery::selected : Discovery::none;
+        if (result.selected) {
+            const auto& s = *result.selected;
+            if (s.index < 3 || !(order.at(s.index) == s.b.token)) throw Status::error;
+            std::rotate(order.begin()+1, order.begin()+s.index, order.begin()+s.index+1);
+            run.poll(Stage::replay);
+            engine.reset();
+            out = {};
+            result.preview = stats;
+            stats = {};
+            engine = std::make_unique<Blf>(pr, cache, cfg, 0, run.deadline);
+            ordinary(order[0]);
+            if (!(gridPose(kinds, cfg.policy, order[0], out.items[0]) == a)) throw Status::error;
+            run.poll(Stage::insert);
+            if (run.mode == Mode::orderOnly) ordinary(order[1]);
+            else insertContact(*engine, kinds, cfg.policy, s, order, out, stats, result.metrics);
+            run.poll(Stage::inserted);
+            ordinary(order[2]);
+            result.reproduced = gridPose(kinds, cfg.policy, order[2], out.items[2]) == r;
+        }
+    }
+    run.poll(Stage::residual);
+    // The output size is the committed prefix. The next token is tentative
+    // only inside a placement. A failed attempt discards the entire engine.
+    while (out.items.size() < order.size()) ordinary(order[out.items.size()]);
+    out.length = engine->length();
+    if (!permutation(pr, n, order) || out.items.size() != order.size() ||
+        stats.placements != static_cast<long long>(order.size()))
+        throw Status::error;
+    for (size_t i = 0; i < order.size(); ++i)
+        if (out.items[i].type != order[i].type) throw Status::error;
+    assignSets(pr, out.items);
+    run.poll(Stage::certify);
+    certify(pr, n, candidate, run);
+    run.poll(Stage::finish);
+    return candidate;
+}
+}  // namespace
+
+Result construct(const io::Problem& pr, NfpCache& cache, int n, BlfConfig cfg, Run run) {
+    Result result;
+    const auto start = Deadline::Clock::now();
+    try {
+        result.saved = build(pr, cache, n, cfg, run, result);
+        result.status = Status::complete;
+    } catch (Status failure) {
+        result.status = failure;
+    } catch (...) {
+        result.status = Status::error;
+    }
+    result.stats.seconds = std::chrono::duration<double>(Deadline::Clock::now() - start).count();
+    return result;
+}
+}  // namespace motif
 #else
 
 double usedLength(const io::Problem& pr, const std::vector<validate::Placement>& items) {

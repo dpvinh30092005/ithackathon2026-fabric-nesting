@@ -55,7 +55,7 @@ target_compile_definitions(nestcore PUBLIC _USE_MATH_DEFINES)
 target_compile_options(nestcore PRIVATE -Wall -Wextra)
 target_link_libraries(nestcore PUBLIC nlohmann_json clipper2)
 
-add_executable(nest solver/src/main.cpp)
+add_executable(nest solver/src/main.cpp solver/src/io/publication.cpp)
 target_compile_options(nest PRIVATE -Wall -Wextra)
 target_link_libraries(nest PRIVATE nestcore)
 target_link_options(nest PRIVATE ${STATIC_RT})
@@ -65,6 +65,14 @@ target_compile_definitions(nest_tests PRIVATE NEST_ROOT="${CMAKE_SOURCE_DIR}")
 target_compile_options(nest_tests PRIVATE -Wall -Wextra)
 target_link_libraries(nest_tests PRIVATE nestcore)
 target_link_options(nest_tests PRIVATE ${STATIC_RT})
+
+# Isolated S1 fixture. No fault hooks in nest or nestcore.
+add_executable(test_publication EXCLUDE_FROM_ALL solver/tests/test_publication.cpp solver/src/io/publication.cpp)
+target_compile_definitions(test_publication PRIVATE NEST_PUBLICATION_TEST)
+target_compile_options(test_publication PRIVATE -Wall -Wextra)
+target_link_libraries(test_publication PRIVATE nestcore)
+target_link_options(test_publication PRIVATE ${STATIC_RT})
+set_target_properties(test_publication PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")
 
 add_custom_command(TARGET nest POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MINGW_BIN}/libwinpthread-1.dll ${CMAKE_SOURCE_DIR}/build/)
@@ -143,3 +151,26 @@ foreach(t lookahead_blf test_lookahead lookahead_control lookahead_treatment)
   target_compile_options(${t} PRIVATE -Wall -Wextra)
   target_link_libraries(${t} PRIVATE nestcore)
 endforeach()
+
+# D3-M1-A. Only the synthetic fixture executable links the private sequence bridge.
+add_library(motif_blf OBJECT EXCLUDE_FROM_ALL solver/src/place/blf.cpp)
+target_compile_definitions(motif_blf PRIVATE D3_MOTIF)
+add_executable(test_motif EXCLUDE_FROM_ALL solver/tests/test_motif.cpp research/motif.cpp
+  $<TARGET_OBJECTS:motif_blf>)
+foreach(t motif_blf test_motif)
+  target_include_directories(${t} PRIVATE research)
+  target_compile_options(${t} PRIVATE -Wall -Wextra)
+  target_link_libraries(${t} PRIVATE nestcore)
+endforeach()
+target_link_options(test_motif PRIVATE ${STATIC_RT})
+set_target_properties(test_motif PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")
+
+# B0 observes the same private BLF bridge. No driver or hooks in Level A.
+add_executable(motif_driver EXCLUDE_FROM_ALL
+  research/motif_driver.cpp research/motif.cpp solver/src/place/blf.cpp)
+target_include_directories(motif_driver PRIVATE research)
+target_compile_definitions(motif_driver PRIVATE D3_MOTIF D3_MOTIF_BENCH)
+target_compile_options(motif_driver PRIVATE -Wall -Wextra)
+target_link_libraries(motif_driver PRIVATE nestcore)
+target_link_options(motif_driver PRIVATE ${STATIC_RT})
+set_target_properties(motif_driver PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")
