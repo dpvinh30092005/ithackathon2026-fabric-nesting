@@ -19,6 +19,8 @@ struct Control {
     std::function<bool()> abort;         // e.g. another worker solved this N, or a global stop
     std::function<bool()> preempt;       // polled once per GLS iteration: end separate() early (Stopped)
                                          // without stopping the caller (share mode); not part of stop()
+    std::function<void()> repair;        // ALGO §14.13 prototype: called after a GLS iteration that leaves
+    int repairPairs = 0;                 // 1..repairPairs colliding pairs, fewer than at any earlier call
     bool stop() const {
         if (iters && *iters <= 0) return true;
         if (abort && abort()) return true;

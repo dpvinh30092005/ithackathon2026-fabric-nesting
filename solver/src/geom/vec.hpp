@@ -10,6 +10,13 @@ struct Vec2 {
     double x = 0.0, y = 0.0;
 };
 
+// std::fmin / std::fmax, inline, with exactly the MinGW-w64 CRT semantics: x when x <= y (resp.
+// x >= y) or y is NaN, else y (so ties, signed zeros and NaNs give the same bits as the CRT). GCC
+// inlines std::fmin/fmax only under -ffinite-math-only; otherwise each is a CRT call plus an __isnan
+// call, which took 27-55 % of phase 2 (ALGO §14.16). Use these in hot loops.
+inline double fastMin(double x, double y) { return (x <= y || y != y) ? x : y; }
+inline double fastMax(double x, double y) { return (x >= y || y != y) ? x : y; }
+
 inline Vec2 operator+(Vec2 a, Vec2 b) { return {a.x + b.x, a.y + b.y}; }
 inline Vec2 operator-(Vec2 a, Vec2 b) { return {a.x - b.x, a.y - b.y}; }
 inline Vec2 operator-(Vec2 a) { return {-a.x, -a.y}; }

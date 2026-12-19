@@ -38,6 +38,7 @@ get_filename_component(MINGW_BIN ${CMAKE_CXX_COMPILER} DIRECTORY)
 add_library(nestcore STATIC
   solver/src/geom/polygon.cpp
   solver/src/geom/offset.cpp
+  solver/src/geom/fit.cpp
   solver/src/geom/poles.cpp
   solver/src/collide/collide.cpp
   solver/src/collide/grid.cpp

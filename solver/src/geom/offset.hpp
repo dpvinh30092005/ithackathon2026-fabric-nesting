@@ -23,10 +23,13 @@ Ring inflateMiter(const Ring&, double delta, double miterLimit = 2.0);
 // Greedy outward-only simplification (§2): each step removes a reflex/collinear vertex or a
 // convex edge (by extending its neighbours) with the smallest added area, keeping the ring
 // simple, until the cumulative added area would exceed maxAreaFrac * area or 4 vertices remain.
+// maxVerts > 0 (vertex cap, ALGO §14.14): while the ring has more than maxVerts vertices the
+// area budget is ignored and the cheapest operation is still taken, so the result has at most
+// max(maxVerts, 4) vertices unless no valid operation is left.
 // Each step adds a triangle lying outside the current polygon, so the result is a superset.
 // The result is re-verified at the end (simple, contains every input vertex, no proper edge
 // crossing); if that ever fails, the (CCW) input is returned unchanged.
-Ring simplifyOutward(const Ring&, double maxAreaFrac);
+Ring simplifyOutward(const Ring&, double maxAreaFrac, int maxVerts = 0);
 
 // Regular n-gon (CCW, centred at c) whose inscribed circle has radius r: vertex radius
 // r / cos(pi/n), so it contains the disk of radius r.

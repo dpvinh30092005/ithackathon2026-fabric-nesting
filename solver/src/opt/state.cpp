@@ -38,12 +38,12 @@ bool setParam(Params& P, const std::string& kv) {
     } catch (const std::exception&) {
         return false;
     }
-    int* ints[] = {&P.nDiv, &P.nFoc, &P.nRefine, &P.cdMaxEval, &P.kMax, &P.nMaxExplore, &P.nMaxFinal, &P.shrinkMode, &P.failMode, &P.maxContFails, &P.startSort, &P.startTop, &P.maxSepIters, &P.restartMode, &P.appendStart};
-    const char* inames[] = {"nDiv", "nFoc", "nRefine", "cdMaxEval", "kMax", "nMaxExplore", "nMaxFinal", "shrinkMode", "failMode", "maxContFails", "startSort", "startTop", "maxSepIters", "restartMode", "appendStart"};
+    int* ints[] = {&P.nDiv, &P.nFoc, &P.nRefine, &P.cdMaxEval, &P.kMax, &P.nMaxExplore, &P.nMaxFinal, &P.shrinkMode, &P.failMode, &P.maxContFails, &P.startSort, &P.startTop, &P.maxSepIters, &P.restartMode, &P.appendStart, &P.faMode, &P.faMaxPairs, &P.faPockets, &P.faMaxRelease, &P.faTries, &P.faRandom, &P.faRelease, &P.splitMode, &P.splitK, &P.nMaxSmall, &P.adoptR};
+    const char* inames[] = {"nDiv", "nFoc", "nRefine", "cdMaxEval", "kMax", "nMaxExplore", "nMaxFinal", "shrinkMode", "failMode", "maxContFails", "startSort", "startTop", "maxSepIters", "restartMode", "appendStart", "faMode", "faMaxPairs", "faPockets", "faMaxRelease", "faTries", "faRandom", "faRelease", "splitMode", "splitK", "nMaxSmall", "adoptR"};
     for (size_t i = 0; i < sizeof ints / sizeof ints[0]; ++i)
         if (k == inames[i]) { *ints[i] = static_cast<int>(x); return true; }
-    double* dbl[] = {&P.mU, &P.mL, &P.mD, &P.eps, &P.r0, &P.rMin, &P.rMax, &P.focusFrac, &P.cdStep0, &P.cdMinStep, &P.appendBack, &P.shareTol, &P.impFrac, &P.restartStall};
-    const char* dnames[] = {"mU", "mL", "mD", "eps", "r0", "rMin", "rMax", "focusFrac", "cdStep0", "cdMinStep", "appendBack", "shareTol", "impFrac", "restartStall"};
+    double* dbl[] = {&P.mU, &P.mL, &P.mD, &P.eps, &P.r0, &P.rMin, &P.rMax, &P.focusFrac, &P.cdStep0, &P.cdMinStep, &P.appendBack, &P.shareTol, &P.impFrac, &P.restartStall, &P.faDelta, &P.faMinPocket, &P.faWin, &P.faLocal, &P.faBudget, &P.splitBelow, &P.stepDiv, &P.rCapFail, &P.rJump};
+    const char* dnames[] = {"mU", "mL", "mD", "eps", "r0", "rMin", "rMax", "focusFrac", "cdStep0", "cdMinStep", "appendBack", "shareTol", "impFrac", "restartStall", "faDelta", "faMinPocket", "faWin", "faLocal", "faBudget", "splitBelow", "stepDiv", "rCapFail", "rJump"};
     for (size_t i = 0; i < sizeof dbl / sizeof dbl[0]; ++i)
         if (k == dnames[i]) { *dbl[i] = x; return true; }
     if (k == "freeRot") { P.freeRot = x != 0; return true; }
@@ -72,10 +72,10 @@ void makeRot(const io::Problem& pr, int type, double theta, RotShape& out) {
         geom::AABB b{1e300, 1e300, -1e300, -1e300};
         for (const geom::Vec2& v : T.orig) {
             const geom::Vec2 q = geom::rotate(v, c, s);
-            b.x0 = std::fmin(b.x0, q.x);
-            b.y0 = std::fmin(b.y0, q.y);
-            b.x1 = std::fmax(b.x1, q.x);
-            b.y1 = std::fmax(b.y1, q.y);
+            b.x0 = geom::fastMin(b.x0, q.x);
+            b.y0 = geom::fastMin(b.y0, q.y);
+            b.x1 = geom::fastMax(b.x1, q.x);
+            b.y1 = geom::fastMax(b.y1, q.y);
         }
         out.obox = b;
     }
@@ -86,7 +86,8 @@ State::State(const io::Problem& pr, int policy) : pr_(pr) {
     for (const auto& t : pr.types) d.push_back(t.col.diam);
     std::sort(d.begin(), d.end());
     const double med = d.empty() ? 80.0 : d[d.size() / 2];
-    cell_ = std::fmax(40.0, 0.5 * med);
+    cell_ = geom::fastMax(40.0, 0.5 * med);
+    for (const auto& t : pr.types) maxHalf_ = std::max(maxHalf_, 0.5 * t.col.diam);
     setPolicy(policy);
 }
 
@@ -172,7 +173,7 @@ bool State::ifp(const RotShape& rs, geom::AABB& out) const {
 geom::Vec2 State::clampIfp(const RotShape& rs, geom::Vec2 p) const {
     geom::AABB b;
     if (!ifp(rs, b)) return p;
-    return {std::fmin(std::fmax(p.x, b.x0), b.x1), std::fmin(std::fmax(p.y, b.y0), b.y1)};
+    return {geom::fastMin(geom::fastMax(p.x, b.x0), b.x1), geom::fastMin(geom::fastMax(p.y, b.y0), b.y1)};
 }
 
 void State::setLc(double Lc) {
@@ -191,6 +192,28 @@ void State::shrinkAt(double xSplit, double delta) {
         q = clampIfp(items_[i].rs, q);
         if (q != items_[i].p) move(i, items_[i].rs, q);
     }
+}
+
+double State::splitCost(double xSplit, double delta, double ub) {
+    double sum = 0.0;
+    for (int j = 0; j < size(); ++j) {
+        const Item& J = items_[j];
+        // only shifted items whose shifted colShape can reach x + maxHalf (the right edge of any unshifted item)
+        if (!(J.p.x > xSplit) || J.world.box.x0 - delta > xSplit + maxHalf_) continue;
+        translateInto(cand_, J.rs.local, {J.p.x - delta, J.p.y});
+        grid_->query(cand_.box, near_);
+        for (int i : near_) {
+            if (i == j || items_[i].p.x > xSplit) continue;
+            if (!collide::collide(cand_, items_[i].world)) continue;
+            bool already = false;
+            for (const Pair& e : coll_[j])
+                if (e.j == i) { already = true; break; }
+            if (already) continue;
+            sum += collide::overlapProxy(cand_, items_[i].world);
+            if (sum >= ub) return sum;
+        }
+    }
+    return sum;
 }
 
 void State::beginMove(int i) {
@@ -262,6 +285,8 @@ double State::eval(int i, const RotShape& rs, geom::Vec2 p, double ub) {
         screen::visit(j);
 #endif
         if (!collide::collide(cand_, o)) continue;
+#if defined(PENALTY_SCREEN) || defined(DIRECTIONAL_OBSERVE)
+        // The isolated observers account for a full pole-pair evaluation.
         sum += wDense_[j] * collide::overlapProxy(cand_, o);
 #ifdef PENALTY_SCREEN
         screen::hit(wDense_[j],sum,cand_.poles.size()*o.poles.size());
@@ -269,9 +294,22 @@ double State::eval(int i, const RotShape& rs, geom::Vec2 p, double ub) {
 #ifdef DIRECTIONAL_OBSERVE
         if (phase && sum >= ub) ++phase->exits;
 #endif
+#else
+        // = sum + w * overlapProxy (bit-identical) while below ub; may stop the proxy early above it
+        sum = collide::addOverlapBelow(cand_, o, wDense_[j], sum, ub);
+#endif
         if (sum >= ub) return sum;
     }
     return sum;
+}
+
+void State::collidersAt(int i, const RotShape& rs, geom::Vec2 p, std::vector<int>& out) {
+    out.clear();
+    translateInto(cand_, rs.local, p);
+    grid_->query(cand_.box, near_);
+    for (int j : near_)
+        if (j != i && collide::collide(cand_, items_[j].world)) out.push_back(j);
+    std::sort(out.begin(), out.end());
 }
 
 void State::dropPairs(int i) {
@@ -327,7 +365,7 @@ double State::overlap() const {
 double State::maxPairOverlap() const {
     double m = 0.0;
     for (int i = 0; i < size(); ++i)
-        for (const Pair& e : coll_[i]) m = std::fmax(m, e.o);
+        for (const Pair& e : coll_[i]) m = geom::fastMax(m, e.o);
     return m;
 }
 
@@ -361,7 +399,7 @@ void State::updateWeights(double mL, double mU, double mD) {
             for (const Pair& c : coll_[i])
                 if (c.j == e.j) { hit = true; break; }
             if (hit) continue;
-            e.w = std::fmax(1.0, mD * e.w);
+            e.w = geom::fastMax(1.0, mD * e.w);
             if (double* o = wfind(e.j, i)) *o = e.w;
         }
     }
@@ -372,7 +410,7 @@ void State::updateWeights(double mL, double mU, double mD) {
                 if (c.j < i) continue;
                 double* a = wfind(i, c.j);
                 const double w0 = a ? *a : 1.0;
-                const double w1 = std::fmax(1.0, w0 * (mL + (mU - mL) * c.o / emax));
+                const double w1 = geom::fastMax(1.0, w0 * (mL + (mU - mL) * c.o / emax));
                 if (a) *a = w1; else w_[i].push_back({c.j, w1});
                 if (double* b = wfind(c.j, i)) *b = w1; else w_[c.j].push_back({i, w1});
             }
@@ -402,7 +440,7 @@ void State::restore(const std::vector<Pose>& ps) {
 
 double State::usedLength() const {
     double l = 0.0;
-    for (const Item& it : items_) l = std::fmax(l, it.p.x + it.rs.obox.x1);
+    for (const Item& it : items_) l = geom::fastMax(l, it.p.x + it.rs.obox.x1);
     return l;
 }
 

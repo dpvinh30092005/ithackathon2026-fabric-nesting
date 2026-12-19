@@ -19,10 +19,58 @@
 
 namespace opt {
 
+// GeoNest-style failure-aware repair counters (ALGO §14.13).
+struct FaStats {
+    long long calls = 0;      // faRepair() calls
+    long long targets = 0;    // failed targets attempted
+    long long direct = 0;     // targets re-placed by NFP insertion without releasing anything
+    long long zeroPose = 0;   // targets moved to an overlap-free explanatory pose
+    long long released = 0;   // targets repaired by release-and-repack
+    long long tries = 0;      // release-and-repack attempts (NFP re-placement of the released items)
+    long long pockets = 0;    // eligible pockets seen
+    long long noPose = 0;     // targets without an admissible explanatory pose
+    long long solved = 0;     // calls that left the layout collision-free
+    long long kicks = 0;      // pocket kicks (faMode bit 4)
+    double seconds = 0.0, tDirect = 0.0, tPockets = 0.0, tTries = 0.0;
+    void add(const FaStats& o) {
+        tDirect += o.tDirect; tPockets += o.tPockets; tTries += o.tTries;
+        calls += o.calls; targets += o.targets; direct += o.direct; zeroPose += o.zeroPose; released += o.released;
+        tries += o.tries; pockets += o.pockets; noPose += o.noPose; solved += o.solved; kicks += o.kicks;
+        seconds += o.seconds;
+    }
+};
+
 struct ExploreStats {
     SepStats sep;
     long long shrinkOk = 0, shrinkFail = 0, disrupts = 0, disruptOk = 0, adopted = 0;
+    long long unreachable = 0;   // explore() calls that stopped because some item fits [0, L] x [0, W] at no
+                                 // policy angle (ALGO §14.17 step 0); the worker then stops
+    FaStats fa;
 };
+
+// ALGO §14.17 step 0. Smallest container length at which every item of `s` fits at some policy angle
+// (State::ifp non-empty): max over the item types of min over R_t of the rotated orig's x-extent (+ margins),
+// angles taller than W skipped; +inf when a type fits at no angle.
+double minFitLength(const State&);
+// Items whose current angle has an empty IFP at Lc (clampIfp leaves them in place, outside the container)
+// move to the fitting policy angle of least weighted overlap, clamped into its IFP. False when some item
+// fits at no policy angle. After it, every item lies inside [0, Lc] x [0, W].
+bool fitContainer(State&);
+
+// ALGO §14.13 (prototype): GeoNest-style failure-aware release-and-repack on the colliding items of `s`
+// (the failed targets, smallest first) inside the container [0, Lc] x [0, W]. Per target: (0) NFP insertion
+// of the target into any hole; else (1) free-space pockets (closing by faDelta), the faPockets best by a fixed
+// fit score (or random), an explanatory pose per pocket (least overlap proxy from bbox anchors + coordinate
+// descent), its blockers as the release set (<= faMaxRelease, + items within faLocal); (2) the target is put
+// at that pose and the released items are re-placed by NFP bottom-left insertion in a window around it
+// (faWin) with every other item fixed. A repair is committed only when every moved item ends collision-free,
+// so the total overlap strictly drops. Returns the number of targets repaired.
+// faMode bit 1 calls it after a failed separate(), bit 2 on the clamped layout before separate(), bit 8 from
+// inside separate() (Control::repair) whenever GLS reaches a new lowest count of colliding pairs <= faMaxPairs.
+int faRepair(State&, place::NfpCache&, const Params&, Rng&, const Control&, FaStats*);
+// faMode bit 4: perturbation for a stalled shrink. Moves one random failed target to its explanatory pose
+// in a pocket (overlaps allowed), releasing nothing. False when no admissible pose exists.
+bool faKick(State&, const Params&, Rng&, FaStats*);
 
 struct ExploreHooks {
     std::function<void(const State&, double)> onFeasible;   // each new (shorter) feasible layout and its length
@@ -30,6 +78,8 @@ struct ExploreHooks {
     // when the worker should continue from that layout instead (share mode).
     std::function<bool(std::vector<validate::Placement>&, int&, double&)> adopt;
     int debug = -1;                           // >= 0: print one stderr line per separate() (worker id)
+    place::NfpCache* cache = nullptr;         // NFPs for the failure-aware repair (Params::faMode)
+    double rScale = 1.0;                      // this worker's shrink steps are r * rScale (Params::stepDiv)
 };
 
 // ALGO §5.6 for one N. `start` must be collision-free in colShape geometry inside [0, 3L] x [0, W]
@@ -64,6 +114,7 @@ struct ImproveResult {
     std::vector<double> progress;    // seconds since t0 of every global progress event (stall rule)
     bool stalled = false;
     std::string error;               // first worker exception, if any
+    FaStats fa;                      // summed over workers (Params::faMode)
 };
 
 // §5.7: `threads` workers explore N = solvedN + 1 from the incumbent; the first to reach length <= L

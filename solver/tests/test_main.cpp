@@ -15,6 +15,7 @@
 
 #include "collide/collide.hpp"
 #include "collide/grid.hpp"
+#include "geom/fit.hpp"
 #include "geom/offset.hpp"
 #include "geom/poles.hpp"
 #include "geom/polygon.hpp"
@@ -1238,6 +1239,502 @@ void testOptExplore() {
                 a.second.empty() ? 0.0 : a.second.back(), st.sep.iters, ra.n, p1.n, ra.evals);
 }
 
+// ALGO §14.17 step 0: an item whose current angle does not fit the shrunk container (empty IFP) used to stay
+// outside it, so separate() succeeded at once, the length never dropped and explore() spun until the deadline.
+void testOptStep0() {
+    // a 110 x 20 strip placed flat (x-extent 110 > L = 100) in the start strip; upright it fits (20 x 110 <= 100 x 120)
+    const io::Problem pr = io::parseProblem(
+        R"({"L":100,"W":120,"pieces":[{"id":"s","quantity":1,"vertices":[[0,0],[110,0],[110,20],[0,20]]},)"
+        R"({"id":"q","quantity":2,"vertices":[[0,0],[30,0],[30,30],[0,30]]}]})");
+    CHECK(pr.ubGap >= 1);
+    // the squares sit above the strip's band, so after a shrink nothing collides with the flat strip
+    const std::vector<validate::Placement> start = {{0, 0.0, {55.001, 10.001}, 0}, {1, 0.0, {130, 80}, 0}, {1, 0.0, {165, 80}, 0}};
+    {
+        opt::State s(pr, 0);
+        s.load(start, 3 * pr.L);
+        CHECK_NEAR(opt::minFitLength(s), 30.0 + 2e-7, 1e-9);   // the squares (30) bind; the strip fits at 20 upright
+        s.setLc(105.0);
+        CHECK(!insideContainer(s));   // setLc cannot clamp the flat strip
+        CHECK(opt::fitContainer(s));
+        CHECK(insideContainer(s));
+        CHECK(s.pairCount() == brutePairs(s, nullptr));
+    }
+    {
+        opt::State s(pr, 0);
+        opt::Rng rng(1);
+        opt::Params P;
+        long long left = 200;
+        opt::Control ctl;
+        ctl.iters = &left;
+        ctl.dl = place::Deadline::in(5.0);   // guard: the old code would spin until here
+        opt::ExploreStats st;
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto lay = opt::explore(s, start, P, rng, ctl, opt::ExploreHooks{}, &st);
+        const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(lay.has_value());
+        CHECK(st.unreachable == 0);
+        CHECK(st.sep.calls < 50);
+        CHECK(sec < 2.0);
+        if (lay) {
+            CHECK(place::usedLength(pr, *lay) <= pr.L);
+            std::vector<validate::Placement> v = *lay;
+            place::assignSets(pr, v);
+            const validate::Report rep = validate::check(pr, v);
+            CHECK(rep.ok && rep.sets == 1);
+        }
+        std::printf("    long strip: explore reached L in %lld separate() calls, %.3f s\n", st.sep.calls, sec);
+    }
+    // a 120 x 60 piece fits a 100 x 50 sheet in no orientation: explore() stops at once (no spin)
+    {
+        const io::Problem big = io::parseProblem(
+            R"({"L":100,"W":50,"pieces":[{"id":"b","quantity":1,"vertices":[[0,0],[120,0],[120,60],[0,60]]}]})");
+        opt::State s(big, 0);
+        opt::Rng rng(1);
+        opt::Params P;
+        long long left = 200;
+        opt::Control ctl;
+        ctl.iters = &left;
+        ctl.dl = place::Deadline::in(5.0);
+        opt::ExploreStats st;
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto lay = opt::explore(s, {{0, 0.0, {60.001, 30.001}, 0}}, P, rng, ctl, opt::ExploreHooks{}, &st);
+        const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(!lay.has_value());
+        CHECK(st.unreachable == 1);
+        CHECK(st.sep.calls == 0);
+        CHECK(sec < 0.5);
+    }
+}
+
+// ALGO §14.17: State::splitCost predicts the overlap shrinkAt creates; sparse-split explore stays valid.
+void testOptCompress() {
+    if (!haveData()) { std::printf("    (training data absent: skipped)\n"); return; }
+    const io::Problem pr = loadTrain(376);
+    const place::Kinds kinds(pr);
+    place::NfpCache cache(kinds);
+    const auto lay = place::blf(pr, cache, 4, place::variantConfig(0, 1));
+    CHECK(lay.has_value());
+    if (!lay) return;
+    opt::State s(pr, 0);
+    s.load(lay->items, 3 * pr.L);
+    CHECK(s.pairCount() == 0);
+    const double l0 = s.usedLength();
+    std::vector<opt::Pose> ps;
+    s.poses(ps);
+    opt::Rng rng(11);
+    int exact = 0, nonzero = 0;
+    for (int k = 0; k < 60; ++k) {
+        const double delta = k % 3 == 0 ? 0.05 : k % 3 == 1 ? 1.0 : 8.0;
+        const double h = s.maxHalfWidth();
+        const double x = rng.uni(h + delta, l0 - h - delta);
+        s.restore(ps);
+        s.setLc(l0);
+        const double pred = s.splitCost(x, delta, 1e300);
+        CHECK(s.splitCost(x, delta, 0.5 * pred) >= 0.5 * pred);   // early exit stays an upper-bound proof
+        s.shrinkAt(x, delta);
+        const double z = s.overlap();
+        CHECK(insideContainer(s));
+        CHECK_NEAR(s.Lc(), l0 - delta, 1e-9);
+        if (std::fabs(pred - z) <= 1e-9 * std::max(1.0, z)) ++exact;
+        if (z > 0) ++nonzero;
+    }
+    CHECK(exact == 60);
+    CHECK(nonzero > 0);
+    // explore with the sparse split on every step: same validity contract as the default
+    const io::Problem p119 = loadTrain(119);
+    const place::Kinds k119(p119);
+    place::NfpCache c119(k119);
+    const place::PortfolioResult p1 = place::runPortfolio(p119, c119, 1, 1, place::Deadline::never(), 2);
+    std::vector<validate::Placement> start;
+    for (const auto& v : p1.variants)
+        if (start.empty() && v.res.strips.count(p1.n + 1)) start = v.res.strips.at(p1.n + 1).items;
+    CHECK(!start.empty());
+    if (start.empty()) return;
+    for (int mode : {1, 2}) {
+        opt::State t(p119, 0);
+        opt::Rng r2(9);
+        opt::Params P;
+        P.splitMode = mode;
+        P.rMin = 0.0001;
+        P.maxContFails = 1;
+        P.nMaxSmall = 20;
+        long long left = 300;
+        opt::Control ctl;
+        ctl.iters = &left;
+        std::vector<double> lens;
+        opt::ExploreHooks hooks;
+        hooks.onFeasible = [&](const opt::State& cur, double l) {
+            lens.push_back(l);
+            CHECK(cur.pairCount() == 0 && insideContainer(cur));
+        };
+        opt::ExploreStats st;
+        const auto res = opt::explore(t, start, P, r2, ctl, hooks, &st);
+        for (size_t k = 1; k < lens.size(); ++k) CHECK(lens[k] < lens[k - 1] + 1e-9);
+        CHECK(!lens.empty() && st.sep.calls >= 2);
+        if (res) {
+            std::vector<validate::Placement> v = *res;
+            place::assignSets(p119, v);
+            CHECK(validate::check(p119, v).ok);
+        }
+        std::printf("    splitMode %d: %zu feasible lengths, %.1f -> %.1f in 300 GLS iters\n", mode, lens.size(),
+                    lens.empty() ? 0.0 : lens.front(), lens.empty() ? 0.0 : lens.back());
+    }
+}
+
+// ---------------------------------------------------------------- robustness (ALGO §14.14)
+
+// Simple CCW polygons with many vertices, as in statement-only inputs (3..256 vertices).
+Ring jitterCircle(int n, double R, double jitter, std::mt19937_64& rng) {
+    std::uniform_real_distribution<double> U(-jitter, jitter);
+    Ring r;
+    for (int i = 0; i < n; ++i) {
+        const double t = 2 * kPi * i / n, rr = R * (1 + U(rng));
+        r.push_back({rr * std::cos(t), rr * std::sin(t)});
+    }
+    return r;
+}
+Ring wavyRing(int n, double R, double amp, int freq) {
+    Ring r;
+    for (int i = 0; i < n; ++i) {
+        const double t = 2 * kPi * i / n, rr = R * (1 + amp * std::sin(freq * t));
+        r.push_back({rr * std::cos(t), rr * std::sin(t)});
+    }
+    return r;
+}
+Ring stripRing(double len, double wid, double theta) {
+    return geom::rotated(rect(-len / 2, -wid / 2, len / 2, wid / 2), theta);
+}
+std::string ringJson(const Ring& r) {
+    std::string s = "[";
+    char buf[96];
+    for (size_t i = 0; i < r.size(); ++i) {
+        std::snprintf(buf, sizeof buf, "%s[%.6f,%.6f]", i ? "," : "", r[i].x, r[i].y);
+        s += buf;
+    }
+    return s + "]";
+}
+
+void testRobustness() {
+    std::mt19937_64 rng(1414);
+    std::uniform_real_distribution<double> U(0, 1);
+    // 1. vertex cap: the capped ring stays a superset of the colShape and of the exact 0.501 offset
+    long capRings = 0, capSamples = 0, capBad = 0;
+    size_t maxAfter = 0;
+    double maxGrowth = 0;
+    auto capCheck = [&](Ring shape, int cap) {
+        geom::makeCCW(shape);
+        const Ring src = geom::simplifyOutward(geom::inflateMiter(shape, 0.501), 0.0025);
+        const Ring s = geom::simplifyOutward(src, 0.0, cap);
+        ++capRings;
+        maxAfter = std::max(maxAfter, s.size());
+        CHECK(static_cast<int>(s.size()) <= std::max(cap, 4));
+        CHECK(geom::isSimple(s));
+        const double a0 = geom::signedArea(src), a1 = geom::signedArea(s);
+        CHECK(a1 >= a0 * (1 - 1e-12));
+        maxGrowth = std::fmax(maxGrowth, a1 / a0 - 1);
+        bool vin = true;
+        for (const Vec2& v : src) vin = vin && (geom::pointInPolygon(s, v) || geom::boundaryDistance(s, v) <= 1e-9);
+        CHECK(vin);
+        bool cross = false;
+        for (size_t i = 0; i < s.size() && !cross; ++i)
+            for (size_t j = 0; j < src.size() && !cross; ++j)
+                cross = geom::segmentsCrossBeyond(s[i], s[(i + 1) % s.size()], src[j], src[(j + 1) % src.size()], 1e-9);
+        CHECK(!cross);
+        for (const Vec2& p : offsetSamples(shape, 0.501, 4000, rng)) {
+            ++capSamples;
+            if (!geom::pointInPolygon(s, p)) ++capBad;
+        }
+        // a cap above the vertex count changes nothing
+        CHECK(geom::simplifyOutward(src, 0.0, static_cast<int>(src.size())) == geom::simplifyOutward(src, 0.0));
+    };
+    capCheck(star(128, 300, 180), io::kNfpMaxVerts);
+    capCheck(star(125, 400, 60), io::kNfpMaxVerts);
+    capCheck(jitterCircle(256, 250, 0.02, rng), io::kNfpMaxVerts);
+    capCheck(wavyRing(200, 300, 0.15, 7), io::kNfpMaxVerts);
+    capCheck(wavyRing(240, 300, 0.3, 11), 16);
+    capCheck(star(9, 80, 25), 8);
+    CHECK(capBad == 0);
+
+    // parsed type with 250 vertices: nfpShape capped, still contains colShape (+) 0.001, cheap NFP
+    {
+        const std::string js = std::string(R"({"L":6000,"W":1500,"pieces":[{"id":"s","quantity":2,"vertices":)") +
+                               ringJson(star(125, 400, 60)) + "}]}";
+        const io::Problem pr = io::parseProblem(js);
+        const io::PieceType& t = pr.types[0];
+        CHECK(t.col.ring.size() > static_cast<size_t>(io::kNfpMaxVerts));   // colShape keeps its detail
+        CHECK(t.nfpShape.size() <= static_cast<size_t>(2 * io::kNfpMaxVerts));
+        long bad = 0;
+        for (const Vec2& p : offsetSamples(t.col.ring, 0.001, 20000, rng))
+            if (!geom::pointInPolygon(t.nfpShape, p)) ++bad;
+        CHECK(bad == 0);
+        const auto A = place::toPath64(t.nfpShape);
+        const auto t0 = std::chrono::steady_clock::now();
+        const place::Nfp f = place::computeNfp(A, A);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(!f.loops.empty());
+        std::printf("    cap %d: %ld rings, max %zu vertices after, max area growth %.1f %%, %ld/%ld offset samples "
+                    "inside; star(125) colShape %zu -> nfpShape %zu vertices, self-NFP %.1f ms\n",
+                    io::kNfpMaxVerts, capRings, maxAfter, 100 * maxGrowth, capSamples - capBad, capSamples,
+                    t.col.ring.size(), t.nfpShape.size(), ms);
+    }
+    // training pieces: the cap and the fallback never bind, shapes and angles are as before
+    if (haveData()) {
+        for (int f : kFiles20) {
+            const io::Problem pr = loadTrain(f);
+            CHECK(pr.ubGap >= 1);
+            for (const io::PieceType& t : pr.types) {
+                CHECK(!t.noFit);
+                if (t.isCircle) continue;
+                CHECK(t.col.ring.size() <= static_cast<size_t>(io::kNfpMaxVerts));
+                CHECK(t.nfpShape == geom::inflateMiter(t.col.ring, io::kNfpExtra));
+                for (int k = 0; k < 4; ++k)
+                    CHECK(t.angles[k] == geom::policyAngles(t.orig, static_cast<geom::AnglePolicy>(k)));
+            }
+        }
+    }
+
+    // 2. sheet fit under rotation
+    {
+        double w, h;
+        geom::rotatedExtent(rect(0, 0, 100, 20), 0.0, w, h);
+        CHECK_NEAR(w, 100, 1e-12);
+        CHECK_NEAR(h, 20, 1e-12);
+        geom::rotatedExtent(rect(0, 0, 100, 20), kPi / 2, w, h);
+        CHECK_NEAR(w, 20, 1e-12);
+        CHECK_NEAR(h, 100, 1e-12);
+        // a 3300 x 20 strip fits a 2500 x 2500 sheet only near the diagonal: largest slack at 45 deg
+        const Ring s1 = stripRing(3300, 20, 0.3);
+        const double noFlat = 1e9;   // xMargin no pose meets: the largest-slack choice
+        const geom::FitScan f1 = geom::scanFit(s1, 2500, 2500, noFlat);
+        CHECK(!f1.provenNoFit && !f1.flat);
+        CHECK_NEAR(f1.slack, 2500 - 3320 / std::sqrt(2.0), 1e-3);
+        CHECK_NEAR(geom::fitSlack(s1, f1.theta, 2500, 2500), f1.slack, 1e-9);
+        CHECK(f1.theta >= 0 && f1.theta < kPi);
+        CHECK(geom::fitSlack(s1, 0.0, 2500, 2500) < 0 && geom::fitSlack(s1, kPi / 2, 2500, 2500) < 0);
+        // with a 25 mm length margin: the flattest pose with L - w >= 25
+        const geom::FitScan f1b = geom::scanFit(s1, 2500, 2500, 25.0);
+        double w1, h1;
+        geom::rotatedExtent(s1, f1b.theta, w1, h1);
+        CHECK(f1b.flat && 2500 - w1 >= 25.0 && 2500 - w1 <= 25.5 && h1 <= 2500);
+        // a 5000 x 300 strip on 6000 x 1500, input at 80 deg: laid flat (the slack-balancing pose
+        // would tilt it by ~11 deg into a 4966 x 1241 box)
+        const geom::FitScan f3 = geom::scanFit(stripRing(5000, 300, 80 * kPi / 180), 6000, 1500, 60.0);
+        double w3, h3;
+        geom::rotatedExtent(stripRing(5000, 300, 80 * kPi / 180), f3.theta, w3, h3);
+        CHECK(f3.flat);
+        CHECK_NEAR(w3, 5000, 1e-3);
+        CHECK_NEAR(h3, 300, 1e-3);
+        // 3600 x 20 is longer than any pose allows (both extents <= 2500 needs |cos|, |sin| <= 0.69)
+        const geom::FitScan f2 = geom::scanFit(stripRing(3600, 20, 0.0), 2500, 2500, 25.0);
+        CHECK(f2.provenNoFit && !f2.flat);
+        CHECK_NEAR(f2.slack, 2500 - 3620 / std::sqrt(2.0), 1e-3);
+        // just inside / just outside the diagonal limit: the bound must not claim a fit away
+        const double lim = 2500 * std::sqrt(2.0) - 20;   // 3515.5: at 45 deg w = h = (len + 20) / sqrt 2
+        CHECK(!geom::scanFit(stripRing(lim - 0.01, 20, 0.1), 2500, 2500, 25.0).provenNoFit);
+        CHECK(geom::scanFit(stripRing(lim + 0.01, 20, 0.1), 2500, 2500, 25.0).provenNoFit);
+        // random polygons and sheets around their size: compare with a dense 0.01-degree scan
+        long proven = 0, fits = 0, flats = 0, cases = 0;
+        for (int c = 0; c < 150; ++c) {
+            Ring r = c % 2 ? jitterCircle(5 + static_cast<int>(U(rng) * 40), 100, 0.6, rng)
+                           : stripRing(200 + 800 * U(rng), 5 + 60 * U(rng), 2 * kPi * U(rng));
+            const Ring hull = geom::convexHull(r);
+            const AABB b = geom::bounds(r);
+            const double d = std::fmax(b.x1 - b.x0, b.y1 - b.y0);
+            const double L = d * (0.55 + 0.6 * U(rng)), W = d * (0.3 + 0.6 * U(rng)), m = 0.01 * L;
+            const geom::FitScan fa = geom::scanFit(hull, L, W, noFlat);
+            const geom::FitScan ff = geom::scanFit(hull, L, W, m);
+            double R = 0;
+            for (const Vec2& v : hull) R = std::fmax(R, geom::norm(v - Vec2{0.5 * (b.x0 + b.x1), 0.5 * (b.y0 + b.y1)}));
+            const double lip = 2 * R * (kPi / 3600);   // value change within one coarse step
+            double dense = -1e300, denseH = 1e300, strictH = 1e300;
+            for (int k = 0; k < 18000; ++k) {
+                double w, h;
+                geom::rotatedExtent(hull, kPi * k / 18000, w, h);
+                dense = std::fmax(dense, std::fmin(L - w, W - h));
+                if (L - w >= m && W - h >= 0) denseH = std::fmin(denseH, h);
+                if (L - w >= m + lip && W - h >= lip) strictH = std::fmin(strictH, h);
+            }
+            ++cases;
+            CHECK(!fa.flat);
+            CHECK(fa.slack >= dense - lip - 1e-9);
+            CHECK(fa.slack <= dense + lip + 1e-9);
+            CHECK_NEAR(geom::fitSlack(hull, fa.theta, L, W), fa.slack, 1e-9);
+            CHECK(fa.provenNoFit == ff.provenNoFit);
+            if (ff.flat) {
+                ++flats;
+                double w, h;
+                geom::rotatedExtent(hull, ff.theta, w, h);
+                CHECK(L - w >= m - 1e-9 && W - h >= -1e-9);
+                CHECK(h <= denseH + lip + 1e-9);   // as flat as the dense grid finds, up to one coarse step
+            } else {
+                CHECK(strictH > 1e299);            // no dense pose meets the margin with room to spare
+            }
+            if (fa.provenNoFit) { ++proven; CHECK(dense < 0); }
+            if (dense > 1e-3) { ++fits; CHECK(!fa.provenNoFit); }
+        }
+        std::printf("    scanFit: %ld random cases, %ld fit (%ld flat), %ld proven not to fit\n", cases, fits, flats, proven);
+    }
+
+    // 3. problem level: fallback angles, no-fit, the floor
+    {
+        const std::string js = std::string(R"({"L":2500,"W":2500,"pieces":[{"id":"strip","quantity":1,"vertices":)") +
+                               ringJson(stripRing(3300, 20, 0.17)) +
+                               R"(},{"id":"sq","quantity":3,"vertices":[[0,0],[200,0],[200,200],[0,200]]}]})";
+        const io::Problem pr = io::parseProblem(js);
+        const io::PieceType& t = pr.types[0];
+        CHECK(!t.noFit && pr.ubGap >= 1);
+        const Ring hull = geom::convexHull(t.orig);
+        for (int k = 0; k < 4; ++k) {
+            double best = -1e300;
+            for (double th : t.angles[k]) best = std::fmax(best, geom::fitSlack(hull, th, pr.L, pr.W));
+            CHECK(best > io::kFitMargin);   // every policy can place the strip now
+        }
+        const place::Kinds kinds(pr);
+        place::NfpCache cache(kinds);
+        int floorCalls = 0;
+        const place::PortfolioResult res = place::runPortfolio(pr, cache, 2, 1, place::Deadline::never(), 4,
+                                                               [&](const place::Layout&, int) { ++floorCalls; });
+        CHECK(res.floorFeasible && res.coarseFeasible && floorCalls == 2);
+        CHECK(res.coarseSearch.n == 0 && res.coarseSearchSeconds < 0);   // no colShape over the cap
+        CHECK(res.floor.items.size() == static_cast<size_t>(pr.perSet));
+        CHECK(validate::check(pr, res.floor.items).ok);
+        CHECK(res.coarse.items.size() == static_cast<size_t>(pr.perSet));
+        CHECK(validate::check(pr, res.coarse.items).ok);
+        CHECK(res.n >= 1);
+        CHECK(validate::check(pr, res.best.items).ok);
+        for (const auto& it : res.best.items) CHECK(io::outputVertices(pr.types[it.type], it.theta, it.p).size() > 0);
+        std::printf("    strip 3300 x 20 on 2500 x 2500: fallback angle %.2f deg, portfolio n=%d (floor length %.1f)\n",
+                    t.angles[0].back() * 180 / kPi, res.n, res.floor.length);
+    }
+    {
+        const std::string js = std::string(R"({"L":2500,"W":2500,"pieces":[{"id":"long","quantity":1,"vertices":)") +
+                               ringJson(stripRing(3600, 20, 0.4)) +
+                               R"(},{"id":"sq","quantity":1,"vertices":[[0,0],[200,0],[200,200],[0,200]]}]})";
+        const io::Problem pr = io::parseProblem(js);
+        CHECK(pr.types[0].noFit && !pr.types[1].noFit);
+        CHECK(pr.ubGap == 0 && pr.ub >= 1);
+        const place::Kinds kinds(pr);
+        place::NfpCache cache(kinds);
+        const place::PortfolioResult res = place::runPortfolio(pr, cache, 2, 1, place::Deadline::never(), 4);
+        CHECK(res.n == 0 && !res.floorFeasible && res.floorSeconds < 0 && cache.computed() == 0);
+    }
+    // coarse copy: convex supersets of colShape with <= 12 vertices; a coarse BLF layout validates
+    {
+        const std::string js = std::string(R"({"L":3000,"W":1200,"pieces":[{"id":"s","quantity":2,"vertices":)") +
+                               ringJson(star(125, 300, 60)) + R"(},{"id":"w","quantity":3,"vertices":)" +
+                               ringJson(wavyRing(240, 150, 0.3, 11)) + R"(},{"id":"L","quantity":2,"vertices":)" +
+                               ringJson(kL) + R"(},{"id":"c","quantity":2,"radius":40}]})";
+        const io::Problem pr = io::parseProblem(js);
+        const io::Problem pc = io::coarseCopy(pr, io::kCoarseMaxVerts);
+        for (size_t k = 0; k < pr.types.size(); ++k) {
+            const Ring& c = pc.types[k].col.ring;
+            if (pr.types[k].isCircle) { CHECK(c == pr.types[k].col.ring); continue; }
+            CHECK(c.size() <= static_cast<size_t>(io::kCoarseMaxVerts) && c.size() >= 3);
+            bool convex = true;
+            for (size_t i = 0; i < c.size(); ++i)
+                convex = convex && geom::orient(c[i], c[(i + 1) % c.size()], c[(i + 2) % c.size()]) >= 0;
+            CHECK(convex);
+            bool in = true;
+            for (const Vec2& v : pr.types[k].col.ring) in = in && (geom::pointInPolygon(c, v) || geom::boundaryDistance(c, v) <= 1e-9);
+            CHECK(in);
+            CHECK(pc.types[k].angles == pr.types[k].angles && pc.types[k].orig == pr.types[k].orig);
+        }
+        const place::Kinds kc(pc);
+        place::NfpCache cc(kc);
+        const auto lay = place::blf(pc, cc, 2, place::variantConfig(place::kFloorVariant, 1));
+        CHECK(lay.has_value());
+        if (lay) CHECK(validate::check(pr, lay->items).ok);
+        // the star's colShape is over the cap, so the portfolio also runs the coarse N-search
+        CHECK(static_cast<int>(pr.types[0].col.ring.size()) > io::kNfpMaxVerts);
+        const place::Kinds kinds(pr);
+        place::NfpCache cache(kinds);
+        int calls = 0;
+        const place::PortfolioResult res = place::runPortfolio(pr, cache, 2, 1, place::Deadline::never(), 3,
+                                                               [&](const place::Layout& f, int n) {
+                                                                   ++calls;
+                                                                   CHECK(validate::check(pr, f.items).sets == n);
+                                                               });
+        CHECK(res.coarseFeasible && res.coarseSearch.n >= 1 && res.coarseSearchSeconds >= res.coarseSeconds);
+        const auto vc = validate::check(pr, res.coarseSearch.feasible.items);
+        CHECK(vc.ok && vc.sets == res.coarseSearch.n);
+        CHECK(res.n >= res.coarseSearch.n && validate::check(pr, res.best.items).sets == res.n);
+        std::printf("    coarse copy: star/wavy/L/circle on 3000 x 1200: coarse search n=%d, portfolio n=%d\n",
+                    res.coarseSearch.n, res.n);
+    }
+    {
+        const io::Problem big = io::parseProblem(R"({"L":3000,"W":1500,"pieces":[{"id":"c","quantity":1,"radius":751}]})");
+        CHECK(big.types[0].noFit && big.ubGap == 0);
+        const io::Problem ok = io::parseProblem(R"({"L":3000,"W":1500,"pieces":[{"id":"c","quantity":1,"radius":750}]})");
+        CHECK(!ok.types[0].noFit && ok.ubGap >= 1);   // 2r = W: fits exactly
+    }
+}
+
+// ALGO §14.13 prototype: the failure-aware repair never adds overlap, keeps the pair bookkeeping exact and
+// every item inside the container; improve() with it on stays reproducible and publishes valid layouts.
+void testOptFaRepair() {
+    if (!haveData()) { std::printf("    (training data absent: skipped)\n"); return; }
+    const io::Problem pr = loadTrain(119);
+    const place::Kinds kinds(pr);
+    place::NfpCache cache(kinds);
+    const place::PortfolioResult p1 = place::runPortfolio(pr, cache, 1, 1, place::Deadline::never(), 2);
+    std::vector<validate::Placement> start;
+    int policy = 0;
+    for (const auto& v : p1.variants)
+        if (start.empty() && v.res.strips.count(p1.n + 1)) {
+            start = v.res.strips.at(p1.n + 1).items;
+            policy = v.cfg.policy;
+        }
+    CHECK(!start.empty());
+    if (start.empty()) return;
+    opt::State s(pr, policy);
+    s.load(start, 3.0 * pr.L);
+    s.setLc(0.985 * s.usedLength());   // the tail slides left: failed targets at the right end
+    double z0 = 0, z1 = 0;
+    const long long p0 = brutePairs(s, &z0);
+    CHECK(p0 > 0 && p0 == s.pairCount());
+    opt::Params P;
+    P.faBudget = 10.0;
+    opt::Rng rng(5);
+    opt::Control ctl;
+    opt::FaStats st;
+    const int rep = opt::faRepair(s, cache, P, rng, ctl, &st);
+    const long long pc = brutePairs(s, &z1);
+    CHECK(pc == s.pairCount());
+    CHECK(pc <= p0 && z1 <= z0 + 1e-9);
+    CHECK(rep == st.direct + st.zeroPose + st.released);
+    CHECK(insideContainer(s));
+    std::printf("    faRepair set_000119 N=%d at %.1f: pairs %lld -> %lld, %d of %lld targets repaired "
+                "(direct %lld, released %lld, %lld tries)\n",
+                p1.n + 1, s.Lc(), p0, pc, rep, st.targets, st.direct, st.released, st.tries);
+    auto runImprove = [&](std::vector<std::vector<validate::Placement>>* pubs) {
+        opt::ImproveConfig ic;
+        ic.threads = 1;
+        ic.seed = 3;
+        ic.iters = 150;
+        ic.verbose = false;
+        ic.params.faMode = 9;
+        return opt::improve(pr, cache, p1, ic, [&](const std::vector<validate::Placement>& items, int N) {
+            std::vector<validate::Placement> v = items;
+            place::assignSets(pr, v);
+            const validate::Report rep = validate::check(pr, v);
+            CHECK(rep.ok && rep.sets == N);
+            pubs->push_back(v);
+            return rep.ok;
+        });
+    };
+    std::vector<std::vector<validate::Placement>> pa, pb;
+    const auto ra = runImprove(&pa);
+    const auto rb = runImprove(&pb);
+    CHECK(ra.n >= p1.n && ra.n == rb.n);
+    CHECK(ra.iters == rb.iters && ra.evals == rb.evals && ra.fa.targets == rb.fa.targets);
+    CHECK(pa.size() == pb.size());
+    for (size_t k = 0; k < pa.size() && k < pb.size(); ++k) {
+        bool same = pa[k].size() == pb[k].size();
+        for (size_t i = 0; same && i < pa[k].size(); ++i) same = pa[k][i].p == pb[k][i].p && pa[k][i].theta == pb[k][i].theta;
+        CHECK(same);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -1261,6 +1758,10 @@ int main() {
     runGroup("opt_state", testOptState);
     runGroup("opt_separate", testOptSeparate);
     runGroup("opt_explore", testOptExplore);
+    runGroup("opt_step0", testOptStep0);
+    runGroup("opt_compress", testOptCompress);
+    runGroup("opt_fa_repair", testOptFaRepair);
+    runGroup("robustness", testRobustness);
     long pass = 0, fail = 0;
     for (const Group& g : groups) { pass += g.pass; fail += g.fail; }
     std::printf("nest_tests: %ld checks passed, %ld failed\n", pass, fail);

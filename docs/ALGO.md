@@ -69,7 +69,8 @@ and the output `center = p`.
    therefore leaves ≥ 2 µm between `colShape`s, and the direct test never rejects a true BLF
    contact. Used only for NFPs in phase 1. Do not derive `colShape` from `nfpShape` by an *inward*
    miter offset: at reflex corners an inward miter is a subset of the exact erosion, so the
-   superset guarantee would break by up to 0.4 µm.
+   superset guarantee would break by up to 0.4 µm. When `colShape` has more than 48 vertices,
+   `nfpShape` is built from `simplifyOutward(colShape, 0, 48)` instead (still a superset; §14.14).
 4. `poles` — up to 10 inscribed circles of `colShape`. Algorithm: polylabel (Agafonkin 2016)
    with previous poles treated as holes. Stop at 10 poles, at 90 % area coverage, or when the next
    radius is < 5 % of the first. Used for fail-fast collision and the overlap proxy.
@@ -915,6 +916,7 @@ abE1's total WA is lower and no more than ~5 files lose a set that abE0 has. ≈
 | `--param restartMode=0\|1` | same | 0 | restart start: next phase-1 strips / re-append (0), fresh BLF of N sets (1) |
 | `--param appendStart=K` | `opt::improve` start selection | 0 | the last K workers start N = n0 + 1 from the incumbent + appended set |
 | `--variants V` | `main.cpp` → `runPortfolio`; `place::variantConfig` seeds k ≥ 16 | 16 | phase-1 portfolio of V variants |
+| `--param faMode=B` (+ `fa*` knobs, §14.13) | `opt::Params`; `explore.cpp` `faRepair` / `faKick` / `Inserter`; `gls.cpp` `Control::repair` | 0 (off) | GeoNest-style failure-aware release-and-repack of the items GLS cannot separate |
 
 With defaults the outputs are byte-identical to HEAD (§14.1). They can be kept as tuning knobs or
 reverted (`git checkout -- solver/src/opt solver/src/main.cpp solver/src/place/portfolio.cpp`)
@@ -936,6 +938,767 @@ The gain is +4 sets out of 116 files that changed n in either direction, i.e. ru
 default runs is several 1e6). It is not distinguishable from noise and costs 1.2 s of phase 1,
 so the defaults stay `--variants 16`, `startSort=0`. The prototype flags stay available (off).
 
+### 14.13 GeoNest-style failure-aware repair (2026-12-14)
+
+Question: does a failure-aware release-and-repack move, as in GeoNest (Du et al. 2026,
+[arXiv:2609.38863](https://arxiv.org/abs/2609.38863)), help phase 2 get past its compression
+plateau (§14.8)? Prototype behind `--param faMode` (default 0); raw numbers in
+`research/results.md` §10.
+
+**What the paper does.** Setting: 2D irregular *knapsack* in a fixed circle (continuous rotation,
+overloaded instances: offered area 1.2–2.5× the disk), score = packed area. PackingSolver builds the
+first layout (350 of 650 s), then an LNS takes over for 300 s. Each LNS step compiles candidate
+neighbourhoods from failures: *failed targets* are the unpacked items; *residual pockets* are the
+connected components of the free space (disk minus placed items) cut by fixed multiscale windows; a
+target–pocket pair gets a fixed score ρ (area ratio and best axis-aligned box fit, original or 90°
+swapped); an *explanatory pose* of the target in the pocket is chosen from a finite set of angles ×
+anchors by a fixed score (pocket coverage minus blocked area and blocker count); its *blockers*
+(placed items it overlaps) form the release set (modes core / local / connected / deep-connected),
+plus a few unpacked items that fit the pocket. The repair subproblem keeps every other item fixed and
+re-solves the released items + target with PackingSolver under a time cap; a candidate is accepted on
+a strict utilisation gain (equal utilisation with new geometry under a bounded plateau rule). A GNN
+trained by PPO picks which neighbourhood to run. Their Table 4 (mean utilisation, three test sets):
+PackingSolver 78.37 %, generic (failure-blind) LNS +0.37 pp, failure-aware LNS with random selection
++0.66, with the fixed score +0.73, MLP selector +0.77, GNN +0.87. Most of the gain comes from the
+failure-aware neighbourhoods, not from the learned selector. Gains grow with the load and shrink with
+the item count (n = 48: +1.00, 96: +0.67, held-out n = 128: +0.22), and on the Gardeyn instances
+(concave, intricate shapes, closest to ours) at 1200 s the gain is +0.07 with a CI over zero
+([−0.17, 0.30]); the paper attributes this to complex pockets and blocker relations.
+
+**Mapping to phase 2.** `explore(N)` is a sequence of feasibility problems: at a trial length ℓtry the
+container is [0, ℓtry] × [0, W] and GLS (`separate`) removes the overlaps of the clamped layout. A
+set is gained only when one of these becomes feasible at ℓtry ≤ L, so the knapsack's "unpacked item"
+becomes the item GLS cannot separate:
+
+| GeoNest | phase 2 (prototype) |
+|---|---|
+| container (disk) | [0, ℓtry] × [0, W] of the current shrink step |
+| failed targets (unpacked items) | the items still colliding when GLS fails at ℓtry (or, `bit 8`, whenever GLS reaches a new lowest number of colliding pairs ≤ `faMaxPairs` inside `separate`); smallest first |
+| residual pockets | [0, ℓtry] × [0, W] minus the union of all `colShape`s, closed by `faDelta` = 2 mm (cuts channels < 4 mm), split into connected components; pockets below `faMinPocket` = 0.3 × the target's area are ignored |
+| ρ(f, p) | min(1, area ratio) × best box fit (original or 90° swapped); the `faPockets` = 4 best pockets per target (`faRandom=1`: random, their FA-LNS-Random) |
+| explanatory pose | per policy angle, the target's rotated box anchored at the pocket box's centre and four corners, the least unweighted overlap proxy (§5.2) wins, refined by ≤ 40 coordinate-descent steps |
+| blockers / release set | items whose `colShape` collides with the target at that pose, ≤ `faMaxRelease` = 4 (core); `faLocal` > 0 adds items within that distance (local) |
+| repair subproblem | target fixed at the pose; the released items (area descending) re-placed by NFP bottom-left insertion (same rule and `colShape` verification as phase-1 BLF) inside the pose's and blockers' boxes ± `faWin` = 300 mm, every other item fixed; ≤ `faTries` = 4 poses per target |
+| acceptance | all moved items collision-free (so the total overlap strictly drops); if no pair is left, the shrink step succeeds |
+| (none: knapsack items are only added) | step 0: NFP insertion of the target itself into any hole of the container, nothing released |
+| plateau perturbation | `bit 4`: instead of `disrupt()` (§5.6), move one random failed target to its explanatory pose in the best pocket, overlaps allowed |
+
+**Prototype.** `solver/src/opt/explore.cpp`: `faRepair`, `faKick`, the NFP `Inserter` and the pocket
+search (Clipper2 union / offset / difference); `gls.cpp`: `Control::repair` hook (called after a GLS
+iteration that reaches a new lowest pair count ≤ `Control::repairPairs`); `state.*`:
+`State::collidersAt` and the knobs below; `place/` untouched. `faMode` bits: 1 = after a failed
+`separate`, 2 = on the clamped tail before `separate`, 4 = kick instead of `disrupt`, 8 = inside
+`separate`. Other knobs: `faMaxPairs` (6), `faPockets` (4), `faMaxRelease` (4), `faTries` (4),
+`faRandom` (0), `faRelease` (1; 0 = step 0 only), `faDelta` (2 mm), `faMinPocket` (0.3), `faWin`
+(300 mm), `faLocal` (0), `faBudget` (1 s per call). With `faMode=0` the outputs are byte-identical
+to HEAD (`--threads 1 --iters 400 --seed 7` on set_000119 and `--iters 3000 --seed 3` on set_000987,
+`cmp`); unit group `opt_fa_repair` (overlap never grows, pair bookkeeping exact, items stay in the
+container, `improve()` with `faMode=9` reproducible and every publish valid). Every bench output
+below passed `tools/checker.py`.
+
+**Measurements** (`bench.py ... --jobs 4 -- --threads 4 --time 20`; raw tables, run directories and
+the solver's repair counters in `research/results.md` §10). Total WA is over all files of the
+sample; ΔWA against the fresh default run of the same sample; excess = best length of the first
+unsolved N / L − 1. Configurations: `fa9` = bits 1 + 8 with `faMaxPairs` 6 (the full move),
+`fa9r0` = same with `faRelease=0` (step 0 only), `p2` = `faMaxPairs=2`, `fa1` = bit 1 only,
+`fa4` = kick only. "share" = repair time / phase-2 worker time.
+
+| sample | config | sets | total WA | ΔWA | excess | share |
+|---|---|---|---|---|---|---|
+| tuning (seed 11) | defaults ×7 (5 earlier + 2 today) | 934–939 | 9.749e7–9.894e7 | — | 3.50–3.75 % | — |
+| tuning | fa9 | **929** | 1.0054e8 | **+2.07e6** | 3.99 % | 36 % |
+| tuning | fa9r0 | 933 | 9.942e7 | +9.5e5 | 3.74 % | 28 % |
+| tuning | fa9 p2 ×2 | 933 / 935 | 9.945e7 / 9.874e7 | +9.9e5 / +2.8e5 | 3.63 / 3.82 % | 12 % |
+| tuning | fa9r0 p2 ×2 | 935 / 935 | 9.877e7 / 9.874e7 | +3.1e5 / +2.8e5 | 3.70 / 3.83 % | 6 % |
+| tuning | fa1 | 937 | 9.800e7 | −4.6e5 | 3.82 % | 1.5 % |
+| tuning | fa4 | 936 | 9.831e7 | −1.5e5 | 3.59 % | — |
+| fresh (seed 14) | defaults / fa9 p2 | 1009 / 1008 | 9.469e7 / 9.515e7 | +4.6e5 | 3.52 / 3.67 % | 13 % |
+| synthetic, 41 files with n ≥ 1 | defaults ×2 / fa9 p2 / fa9r0 p2 | 161, 162 / 154 / 160 | 1.356e8, 1.354e8 / 1.443e8 / 1.421e8 | — / +8.7e6 / +6.5e6 | 15.4, 18.0 / 16.4 / 16.3 % | — / 8 % / 4 % |
+| synthetic, 39 files with equal phase-1 n | same four runs | 151, 155 / 149 / 155 | — | — / +1.9e6 / −3.5e5 | — | — |
+
+* No configuration beats the default band on any sample. The full move (`fa9`) is clearly worse:
+  −7 sets on the tuning sample, each a base gain at 4–17 s that the run reached too late, because
+  the repair takes 36 % of phase-2 time. Cheaper triggers sit inside the band or at its lower edge;
+  the fresh sample and the synthetic set agree (the two synthetic losses outside the equal-phase-1
+  subset are phase-1 losses on high-vertex files under a concurrent bench, not the repair's doing;
+  two default synthetic runs already differ by 4 sets on the equal subset).
+* The continuous signal does not move either: the excess of the first unsolved N stays inside the
+  default range (3.50–3.75 %) or above it.
+* Yield: step 0 (NFP insertion of the failed target itself) re-places 9–13 % of the targets;
+  release-and-repack succeeds in 0.5–0.8 % of the tries on training files and 0.13 % on the synthetic
+  set. Pockets are plentiful (60–80 per target above 0.3 × its area); what fails is re-placing the
+  released blockers, which need holes as large as themselves — the same reason insertion (C, §14.5)
+  did not shorten starts.
+* The repairs complete 33–53 separations per 50-file run, yet the number of successful shrink steps
+  per run does not rise (tuning sample: defaults 122–125; fa9 p2 128 / 133, fa9r0 p2 123 / 123,
+  fa9r0 116, fa9 85; seed 14: 120 vs 114): they replace GLS successes that would have come a few
+  iterations later instead of adding new ones, and their cost (0.08 s per step-0 target, a full NFP
+  scan per angle; 0.1–0.3 s per pocket extraction) cancels the GLS time they save.
+
+**Why it does not transfer.** (1) GeoNest's failed target is an unpacked item that a pocket plus a
+few released neighbours can absorb; ours is the overlap left when the strip is 0.5–1 % too short,
+and a failed `separate` usually ends with 7–20 colliding pairs spread along the strip, so the
+missing area is not local. (2) GLS already relocates every colliding item anywhere in the container
+(32 diverse samples per move plus descent on the overlap proxy); an explanatory pose is the same
+search without pair weights, so the only new ingredient is exact NFP placement, and it is too slow to
+run often. (3) The paper's own trend points the same way: its gain shrinks with the item count
+(+1.00 pp at 48 items, +0.22 at 128) and vanishes on the Gardeyn instances, whose concave pieces are
+closest to ours (+0.07 pp, CI over zero); our layouts have 180–1428 pieces.
+
+**Verdict: don't.** Keep `faMode=0` (default). No follow-up is recommended: the most it could buy is
+the GLS time it saves on the ~40 separations per 50 files it completes, and the exact-insertion step
+would first need an incremental NFP region cache per state (like BLF's strips) to get from 0.08 s to
+a few ms per target; even then the measured shrink-step counts give no sign of extra sets. The
+prototype stays in the tree as tuning knobs (table below); it can be reverted with the other §14.11
+prototypes.
+
+| knob | default | effect when set |
+|---|---|---|
+| `--param faMode=B` | 0 | bit 1: repair after a failed `separate`; 2: repair the clamped tail before `separate`; 4: pocket kick instead of `disrupt`; 8: repair inside `separate` at each new lowest pair count ≤ `faMaxPairs` |
+| `faMaxPairs`, `faBudget` | 6, 1 s | trigger (colliding pairs) and time cap per repair call |
+| `faRelease`, `faPockets`, `faMaxRelease`, `faTries`, `faRandom` | 1, 4, 4, 4, 0 | step 0 only (0); pockets per target; blockers per pose; release attempts per target; random pocket order (FA-LNS-Random) |
+| `faDelta`, `faMinPocket`, `faWin`, `faLocal` | 2 mm, 0.3, 300 mm, 0 | pocket closing radius; minimum pocket area (× target); re-placement window margin; local release radius |
+
+`NEST_FADEBUG=1` prints each target's pockets and release attempts (with `NEST_DEBUG=1`, one line per
+repair call).
+
+### 14.14 Robustness on statement-only instances (2026-12-14)
+
+**Problem.** The training files are one narrow distribution (colShape ≤ 43 vertices, 6000 × 1500,
+every piece fits at an `in4` angle). On the held-out synthetic set built only from the statement
+(`tools/gen_instances.py --seed 2026 --count 60`, families a–i), the HEAD solver left **13 of 54
+packable files at n = 0** (`runs/20261214-123427_synth_base`, 20 s, 4 threads), each costing the
+whole sheet. Causes, from the logs and a per-type NFP timer:
+
+1. *NFP cost explosion* (d high-vertex, e many types, h043): colShapes of 250–370 vertices (stars,
+   wavy and subdivided outlines of up to 256 input vertices, plus miter corners) make one NFP take
+   0.1–6 s (a 256-vertex star self-NFP: 4.5 s). Phase 1 hits its 12 s cap with every variant cut
+   before any N is feasible.
+2. *No policy angle fits* (h025 on 2500², f023): `in4`/`in2` angles come from the input orientation;
+   a piece whose bbox at those angles is taller than W is never placed, while a diagonal or
+   other angle fits.
+3. *No-fit inputs not detected* (i044): a piece that fits in no orientation ran the full 20 s.
+
+**Fixes** (all statement-driven, no per-file tuning; the strict validator gate before every
+publish is unchanged):
+
+| fix | where | what |
+|---|---|---|
+| NFP vertex cap | `io::buildPolygonShapes`, `geom::simplifyOutward(ring, 0, maxVerts)` | when colShape has > `kNfpMaxVerts` = 48 vertices, nfpShape = inflateMiter(simplifyOutward(colShape, 0, 48), 0.001). Outward simplification only removes vertices by extending edges (a superset), so nfpShape ⊇ colShape ⊕ 0.001 still holds; colShape (phase 2, BLF verification) stays exact. Never binds on training data (max 43). |
+| fallback angle | `geom::scanFit`, `io::addFallbackAngles` | per type, if no angle of a policy has fit slack > 1e-3 mm, scan θ ∈ [0, π) on the convex hull (3600 cells, refine ±1 cell); pick the flattest pose with L − w ≥ 0.01 L, else the largest slack; append θ and θ + π to each missing policy (logged as `nest: note:`). |
+| no-fit proof | `geom::scanFit` → `PieceType::noFit` | the bbox extents are Lipschitz in θ with constant 2R (R = max radius about the bbox centre), so a cell where w − 2R·hw > L or h − 2R·hw > W everywhere has no fitting angle; cells are bisected to depth 24. When every cell is excluded (or a circle has 2r > min(L, W)), ub_gap = 0 and the solver writes n = 0 at once. |
+| floors first | `place::runPortfolio` work items 0, 1 | before the 16 variants: (0) a one-set BLF on `io::coarseCopy` (each colShape replaced by its convex hull outward-simplified to ≤ 12 vertices, own NFP cache), (1) a one-set BLF on the exact shapes (variant 2's config, `in2`, whose NFPs the in4 variants reuse). Each floor with length ≤ L is published at once through a callback and is the result when no variant finds a feasible N. |
+| coarse N-search | same, after the coarse floor | only when some colShape is over the cap (never on training data): the §4 N-search on the coarse copy; its layout replaces the result when its n is larger. |
+
+Coarse shapes are supersets of colShape, so any layout that keeps them apart is valid for the
+original problem (and is validated before publish anyway). Unit tests (`robustness` group in
+`nest_tests`): cap containment on stars, jittered circles and wavy rings (simple, area ≥, 0.501 mm
+offset samples inside); 20 training files unchanged (angles, nfpShape, no `noFit`); `scanFit`
+against a dense 0.01° scan on 150 random cases and at the diagonal limit ± 0.01 mm; portfolio
+floors, coarse search and no-fit end to end.
+
+**Cap choice** (phase 1 only, `--threads 4 --time 20`, 13 d/f/h files; n0 = best phase-1 n):
+
+| cap | 24 | 32 | 48 | 64 | 96 | none |
+|---|---|---|---|---|---|---|
+| n0 lower than cap 48 | 003, 005, 034 | 003, 005, 034 | — | — | 052 (10 → 0), 057 (1 → 0) | 021, 032, 039, 043, 052, 057 |
+| n0 higher than cap 48 | — | — | — | — | — | 003 (5 → 6) |
+| phase-1 s, sum over the 11 files run at every cap | 18.3 | 32.7 | 70.3 | 96.7 | 127.0 | 146.9 |
+
+48 keeps every n0 of 64 and is the cheapest that does; only `set_003` (stars, 4 of 7 uncapped
+variants finished at 12.4 s with n0 = 6) loses a set to the cap's density cost.
+
+**Synthetic set** (`runs/20261214-132403_synth_fix`, same flags as the base run; another worker's
+benches ran at the same time, so phase-2 timing is noisy):
+
+| family | files | sets base → fix | files at n = 0 | ΔWA (1e6) |
+|---|---|---|---|---|
+| a circles | 7 | 44 → 43 | 0 → 0 | +0.67 |
+| b mixed | 7 | 19 → 19 | 0 → 0 | 0 |
+| c concave | 7 | 24 → 24 | 0 → 0 | 0 |
+| d high-vertex | 7 | 13 → 21 | 3 → 0 | −17.76 |
+| e many types | 7 | 3 → 20 | 6 → 0 | −31.65 |
+| f few large | 7 | 8 → 10 | 2 → 1 | −4.94 |
+| g strips | 6 | 27 → 27 | 0 → 0 | 0 |
+| h other sheets | 6 | 24 → 42 | 2 → 0 | −4.58 |
+| i no-fit | 6 | 0 → 0 | 6 → 6 | 0 |
+| **all** | 60 | **162 → 206** | **19 → 7** | **−58.26** |
+
+100 % valid, 0 timeouts, max 17.85 s. Gains: 14 files 0 → n ≥ 1 or more sets (e 0 → 1–5, d 0 →
+1–3 and 1 → 4, h025 0 → 4, h043 0 → 5, h052 2 → 11, f032 0 → 2). Losses: `set_000` 11 → 10 (phase 1
+identical, a phase-2 gain at 8 s in the base run did not recur: noise) and `set_003` 6 → 5 (the cap).
+No-fit files now stop in 0.02–0.3 s (i044: 17.5 s → 0.28 s). Phase 1 of the d/h files drops from
+12–17 s (4 variants cut) to 4–9 s (none cut); e files still reach the 12 s cap, but the floors are
+there after 0.3–0.6 s (coarse) and 2–6 s (exact).
+
+**Still at n = 0:** the six i files (proven: a piece fits in no orientation) and `set_023_f_large`:
+three convex 1727 × 1227 pieces (only flat fits under W = 1500) take 5181 mm of the 6000 mm length
+and the 1104 mm-wide star plus two 458 mm stars do not fit in the remaining 819 mm or the 273 mm band
+above; best one-set strip 6363 mm (exact floor), 6307.6 mm after 96 s of phase 2 in a production run
+(`--threads 4`, default 100 s). Most likely infeasible.
+
+**Stress** (three files of 30 types × 256-vertex random stars / 128-point gears / wavy outlines,
+40 pieces per set, 6000 × 1500; scratch files, not in the repo): HEAD and the fix without the coarse
+floor end at n = 0 at 20 s (phase 1 cut, the exact floor not finished after 10 s); with the coarse
+floor and search n = 2 / 1 / 1 at 20 s, coarse floor after 1.0–1.8 s. stress_rstar at 100 s,
+8 threads: n = 2 (phase 2 reached N = 2 only at 38 s from the coarse floor alone).
+
+**Training regression** (`--sample 50 --sample-seed 11 --jobs 2 -- --threads 4 --time 20`,
+`runs/20261214-133409_train_rob4`): 100 % valid, 0 timeouts, total WA 9.877e7, 935 sets. Phase-1
+`n per variant` is identical to `runs/20261212-165327_s14_base20a` on 50 of 50 files (the cap and the
+fallback never bind on training data; the coarse search never runs). Against base20a (9.749e7, 939
+sets) it is +1.28e6, but another worker's 16-thread benches ran at the same time: phase-2 evals/s per
+worker fell from 214 k to 142 k. HEAD under the same load (`runs/20261214-133953_fa_base_s11b`,
+same 50 files, jobs 4) gave 9.894e7 and 934 sets, i.e. the fix is −1.65e5 against it. Floor
+overhead, measured directly: phase-1-only runs of HEAD and the fix alternated file by file on the
+same 50 files (`--threads 4`): median phase 1 3.48 s vs 3.40 s, per-file delta median −0.02 s, mean
++0.03 s, n per variant identical on 50 of 50.
+
+New constants (`io/problem.hpp`): `kNfpMaxVerts = 48`, `kCoarseMaxVerts = 12`, `kFitMargin = 1e-3`,
+`kFitFlatMargin = 0.01`; `place::kFloorVariant = 2`. No new CLI flags; defaults unchanged otherwise.
+New log lines: `nest: note: ...` (fallback angle or no-fit proof), `nest: piece ... fits the sheet in
+no orientation`, `nest: floors (1 set): ...`.
+
+### 14.15 Headroom and ML verdict (2026-12-15)
+
+Question: would a model trained offline on generic statement features (allowed if shipped with the
+solver) raise the score, and where is the remaining score? Analysis only: existing bench runs
+(`runs/*/results.csv`, per-file logs) plus one small seed experiment (10 files × `--seed 1/2/3`,
+`--threads 4 --time 20`, runs `*_headroom_seed1..3`). No solver change. Scripts and raw output:
+`research/headroom_features.py` (features, offset areas), `headroom_oracle.py` (item 1),
+`headroom_variants.py` (2), `headroom_bound.py` (3, 4); `research/headroom_*.out`. WA in 1e6 mm².
+Every earlier bench run used `--seed 1`, so two runs with the same flags differ only by thread
+timing and machine load.
+
+**1. Oracle ceiling of a per-file choice.** Oracle = best run per file; gap = mean single run − oracle,
+the most any per-file selector among those runs could win.
+
+| group (same files, same `--time`, 4 threads) | runs (configs) | mean run | oracle | gap | oracle sets | 2-run gap: same flags / different flags |
+|---|---|---|---|---|---|---|
+| tuning 50, 20 s | 38 (22) | 98.28 | 94.50 | 3.78 (3.85 %) | +8.8 | 0.54 / 0.74 |
+| tuning 50, 60 s | 4 (3) | 94.89 | 93.11 | 1.79 (1.88 %) | +5.2 | 0.88 / 0.92 |
+| tuning 50, 100 s | 2 (1) | 94.77 | 93.90 | 0.87 (0.91 %) | +2.0 | 0.87 / — |
+| seed-14 50, 20 s | 4 (2) | 94.45 | 93.83 | 0.62 (0.65 %) | +1.5 | 0.28 / 0.47 |
+| seed-12 / seed-13 50, 20 s (def vs E) | 2 (2) each | 94.34 / 97.03 | 93.78 / 96.70 | 0.56 / 0.33 | +2.0 / +1.0 | — / 0.56, 0.33 |
+| **1000 files, 20 s (abE0 vs abE1)** | 2 (2) | 1921.26 | 1897.31 | **23.95 (1.25 %)** | +58 | — / 23.95 |
+| synthetic 60, pre-§14.14 binary, 20 s | 4 (3) | 291.23 | 282.54 | 8.69 (2.98 %) | +8.8 | 4.56 / 3.44 |
+
+* The gap grows with the number of runs, mostly as noise does. Tuning sample, k runs with the same
+  flags vs k runs of k distinct configurations: k = 2: 0.54 / 0.74, 4: 1.04 / 1.57, 8: 1.43 / 2.41,
+  13: 1.64 / 3.69. The mixed column also contains configurations that are worse everywhere (fa9, t1,
+  t2); "always the best configuration" already removes that part without any per-file choice.
+* Per-file signal, from per-configuration means (def, E = `--variants 32 --param startSort=1` ×3,
+  fa9p2 ×2, fa9r0p2 ×2): choosing the best configuration per file gains 0.28 over the best single
+  configuration; pseudo-configurations of the same sizes drawn only from default runs gain
+  0.39 ± 0.20. **No per-file structure above noise.** Only set_000194 and set_000463 are better with E
+  in all 3 repeats than in all 13 default runs (start diversity at 4 threads, §14.4); on 1000 files E
+  wins 60 and loses 56 (§14.12), so it does not generalise.
+* Which part is noise. Same-seed pairs churn less (2.9 of 50 files change n on the tuning sample,
+  1.3 on seed 14) than pairs with different starts (5.5 of 50 for def vs E; 116 of 1000 for
+  abE0/abE1), so same-seed pairs scaled to 1000 files (8.2) are only a lower bound on the noise in
+  the 23.95. Different seeds, on the 10 tuning files that hold 97 % of the tuning oracle gap
+  (`--jobs 1`, so ~1.9× the CPU per worker of the `--jobs 4` runs: 385 k vs ~200 k evals/s):
+
+| run | 042 | 092 | 194 | 405 | 463 | 630 | 669 | 799 | 823 | 875 | oracle gap of 3 runs |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| seed 1 / 2 / 3 | 35 | 15 | 29 | 13 | 10 | 16 | 7 / 7 / **8** | 34 / 34 / 33 | 32 | 16 | 0.69 |
+| 13 default runs (seed 1): range | 34–35 | 14–15 | 29 | 12–13 | 10 | 15–16 | 7 | 33–34 | 32 | 15–16 | 0.72 (3 drawn) |
+| 25 other-config runs: range | 34–35 | 14–15 | 28–30 | 12–13 | 10–11 | 15–16 | 7–8 | 32–34 | 32–33 | 15–16 | 0.99 (3 distinct) |
+
+  At the same CPU, seed 3 reaches set_000669 = 8 (0.92 of WA) and seeds 1–2 do not; among the 20 s
+  runs only E (abE1) had it. A configuration's per-file win is reproduced by a seed. ~70 % of the
+  3-run gap on these files is seed/thread noise; the rest is set_000194 / set_000463 (E only), the
+  non-generalising pair above. **Realisable by a feature model:
+  ≈ 0** of the 23.95 per 1000 files.
+
+**2. Phase-1 variant** (`headroom_variants.py abE0`; the log line `n per variant` and `variant` =
+highest n, then shortest strip; phase 1 is deterministic: full1000 gives the same counts up to
+4 sets on variants 14/15, which the 12 s cap cut on 2 abE0 files).
+
+| variant k / k + 8 (perturbed copy) | reaches n0 (of 1000), k / k+8 | bestVariant, k / k+8 | phase-1 sets lost if run alone, k / k+8 |
+|---|---|---|---|
+| 0 / 8 in4 · area · right | 847 / 839 | 417 / 61 | 166 / 176 |
+| 1 / 9 in4 · length · right | 785 / 758 | 188 / 83 | 228 / 257 |
+| 2 / 10 in2 · area · right | 169 / 172 | 4 / 3 | 1157 / 1153 |
+| 3 / 11 in4 · area · left | 453 / 464 | 75 / 18 | 671 / 659 |
+| 4 / 12 in2 · length · right | 210 / 206 | 5 / 0 | 1071 / 1071 |
+| 5 / 13 hull4 · area · right | 161 / 163 | 3 / 0 | 1283 / 1285 |
+| 6 / 14 mbr4 · area · right | 170 / 166 | 9 / 0 | 1312 / 1324 |
+| 7 / 15 in4 · area perturbed · right | 842 / 854 | 95 / 39 | 173 / 159 |
+
+A median of 6 variants tie at n0; all 16 tie on 53 files, exactly one reaches n0 on 43. Selectors on
+the 12 generic features (types, pieces, max / mean vertices, A_set/(L·W), max / mean piece area over
+L·W, mean MBR aspect, area-weighted convexity, longest MBR side / W, near-rectangle area share,
+axis-aligned share), 5-fold CV, phase-1 WA lost against running all 16 (abE0 total WA 1922.9):
+
+| selector | run 1 variant: WA lost / sets / files | run 4 variants |
+|---|---|---|
+| best fixed subset (CV) | 65.5 / 159 / 146 (3.4 %) | 10.1 / 26 / 26 (0.5 %) |
+| cost-sensitive tree (leaf = least-loss variant set), depth 2 / 3 | 72.9 / 174 / 160 | 14.1 / 38 / 37 and 18.1 / 46 / 45 |
+| logistic regression on the bestVariant label | 69.4 / 171 / 158; accuracy 0.408 vs majority class 0.417 | — |
+
+The selectors are no better than the fixed choice: the winning variant is not predictable from
+these features (variants differ by BLF chaos, §4). A selector can only save time: phase 1 takes a
+median 2.87 s at 4 threads (p90 5.4 s; 10.7 thread-s, 0.67 s per variant), so running 1–4 variants
+saves ~2.2 s = 2.2 % of a 100 s run (less at 16 threads, where the variants already run in
+parallel). Late phase-2 time yields ≤ ~0.8 sets/s per 1000 files at 50–57 s (§14.2) and less at
+95 s: ≤ ~1.5 sets ≈ ≤ 0.8 WA, against ≥ 26 phase-1 sets lost (before phase 2 wins some back). The in2/hull4/mbr4 variants almost
+never win on training data (unique winner on 2 files) but are the insurance for rotated hidden
+outlines (§0); a model trained on the training set would drop exactly them.
+
+**3. Distance to the bound** (`headroom_bound.py full1000`, 60 s, 4 threads; abE0 at 20 s gives the
+same picture: headroom 80.4 % of WA, median excess by quartile 2.4 / 3.0 / 4.0 / 5.4 %). n_area = ⌊L·W / A_inf⌋ with A_inf = Σ q · area(round 0.5 mm offset) (= solver
+ub_gap on 978 files). For the first unsolved N = n + 1: excess = best strip length / L − 1 (last
+phase-2 progress line); δ = (n + 1)(1 − L/len) = the part of set n + 1 still outside the sheet at
+the density reached.
+
+| part of total WA (1871.4) | WA | share |
+|---|---|---|
+| floor remainder L·W − ⌊L·W/A_set⌋·A_set (no layout can use it) | 233.8 | 12.5 % |
+| the 1 mm gap: (⌊L·W/A_set⌋ − n_area)·A_set | 143.3 | 7.7 % |
+| packing headroom against a 100 %-dense inflated bound: (n_area − n)·A_set; mean 3.75 sets, n/n_area 0.827 | 1494.3 | 79.8 % |
+
+| A_set quartile | mean n | n_area − n | excess of N = n + 1, p25 / median / p75 | δ (sets), p25 / median / p75 | files δ < 0.25 / 0.25–0.5 / 0.5–1 / ≥ 1 | WA of +1 set where δ < 0.5 |
+|---|---|---|---|---|---|---|
+| Q1 0.20–0.30 M | 29.2 | 5.55 | 1.5 / 2.2 / 3.0 % | 0.41 / 0.64 / 0.88 | 24 / 58 / 141 / 27 | 20.8 |
+| Q2 0.30–0.42 M | 20.0 | 4.15 | 1.6 / 2.9 / 4.2 % | 0.34 / 0.59 / 0.89 | 39 / 61 / 124 / 26 | 36.4 |
+| Q3 0.42–0.57 M | 14.7 | 3.10 | 2.5 / 4.3 / 6.0 % | 0.39 / 0.64 / 0.91 | 34 / 62 / 117 / 37 | 47.1 |
+| Q4 0.57–1.35 M | 9.6 | 2.20 | 3.1 / 5.5 / 8.4 % | 0.32 / 0.57 / 0.81 | 49 / 56 / 124 / 21 | 76.7 |
+
+| if every N = n + 1 strip were a further x % of L shorter | 0.5 % | 1 % | 2 % | 3 % | 5 % |
+|---|---|---|---|---|---|
+| files gaining a set | 27 | 92 | 279 | 461 | 725 |
+| WA gain (share of total) | 10.6 (0.6 %) | 35.3 (1.9 %) | 106.2 (5.7 %) | 174.6 (9.3 %) | 290.7 (15.5 %) |
+
+The next set is a median 0.6 of a set away in every quartile; in length it is 2.2 % of L for small
+sets and 5.5 % for large ones. Inflated-area density of the best N = n + 1 strip: mean 0.826, p90
+0.854, max 0.918. The remaining score is in **packing quality (phase-2 compression)**, not in choice:
+each further 1 % of compression is worth ~2–4 % of total WA, half of it on top-half A_set files.
+
+**4. Free geometric waste.** *Border: none.* Containment already uses the original shape: BLF's IFP
+comes from `origBox` (`place/blf.cpp`), phase 2's from `obox` = bounds of the rotated `orig`
+(`opt/state.cpp` `makeRot`, `ifp`), and `usedLength` takes max x of `orig`; margins are 1 Clipper
+unit = 1e-4 mm (BLF) and 1e-7 mm (phase 2) per side, the validator ±1e-9 (checker ±1e-6). The
+0.501 mm colShape never meets the border. Other systematic slack of colShape against the exact
+0.5 mm offset (per set; strip length = slack area × (n + 1) / W, an upper bound that assumes every
+mm² of slack sits in a contact):
+
+| slack | % of A_set | mm² per set (median) | strip length at N = n + 1 (median / p90) |
+|---|---|---|---|
+| miter corners (limit 2) vs round | 0.001 % | 6 | 0.1 / 0.1 mm |
+| 0.501 vs 0.5 mm (gap ≥ 1.002) | 0.003 % | 13 | 0.2 / 0.2 mm |
+| outward simplification, 0.25 % budget (mean 0.162 % of the offset area, research/results.md §2) | 0.165 % | 691 | 8.3 / 8.7 mm |
+| all | 0.169 % | 711 | 8.6 / 8.9 mm = 0.14 % of L |
+
+Only 1 file (full1000; 2 in abE0) ends with its N = n + 1 strip within that bound of L (WA 0.2–0.6);
+if the whole excess distribution moved by 0.14 % of L, ≲ 8 files (~3). Removing the simplification
+would cost its speed-up (collision 3.2×, NFP 17×, §0). The nfpShape +0.001 mm acts in phase 1 only;
+the validator's 1.0001 never binds (colShapes keep ≥ 1.002). For scale, the statement's 1 mm gap
+itself costs 1.61 % of A_set, 78 mm of strip at N = n + 1.
+
+**Verdict on training a model: don't.**
+1. No per-file choice (configuration, seed, phase-1 variant) beats noise: CV selectors lose to the best fixed choice, and per-config means gain less than pseudo-configs of identical runs.
+2. The 1.25 % oracle gap on 1000 files (23.95e6) is run-to-run noise that a new seed reproduces; a selector can realise ≈ 0 of it, and a variant selector only saves ~2 s.
+3. 80 % of WA is packing headroom and the next set is a median 0.6 set (2–5.5 % of L) away: the score is in phase-2 compression, where a model does not help.
+
+**Levers, ranked by estimated total-WA gain per 1000 files** (WA in 1e6 mm²; total ≈ 1871 at 60 s):
+
+| rank | lever | estimated gain | basis |
+|---|---|---|---|
+| 1 | stronger phase-2 compression of the N = n + 1 strip | −35 per +1 % of L, −106 per +2 %, −175 per +3 % | item 3 table; phase 2 now plateaus ~2–2.5 % below its start (§14.8) |
+| 2 | more phase-2 CPU time | 20 → 60 s measured −51.5 (abE0 1922.9 → full1000 1871.4); 60 → 100 s −6 to −20 (done, §14.6); 4 → 16 threads not measured on 1000 files | §14.2, §14.6 |
+| 3 | colShape slack (simplification budget 0.25 % → less) | ≤ −0.6 at the end state, ≲ −3 if the excess distribution shifts by 0.14 % of L; costs collision/NFP speed | item 4 |
+| 4 | per-file choice of seed / configuration by a model | ≈ 0 (ceiling 23.95 for two runs, all noise) | item 1 |
+| 5 | phase-1 variant selector | net loss: ≤ −0.8 from time, +10 (4 variants) to +65 (1 variant) from lost phase-1 n0 | item 2 |
+| — | border containment | 0 (already the original shape) | item 4 |
+
+Not measured: seed noise on all 1000 files (only 10 files × 3 seeds, at `--jobs 1`); any effect at
+16 threads (every run here used 4); the exact colShape simplification area per type (taken from the
+task-3 measurement at 0.505 mm, mean 0.162 %); the hidden data's distribution (the synthetic set's
+oracle gap, 2.98 %, is dominated by phase-1 timing on high-vertex files under load).
+
+### 14.16 Phase-2 speed profile (2026-12-15)
+
+Question: where does the time go, and what makes the solver faster **without changing what it
+computes**? A pure speed-up of phase 2 is worth about as much as extra time (§14.2, §14.6).
+
+**Method.** Files: training `set_000376` (A_set 0.20 M mm², the smallest), `set_000046` (0.42 M,
+median), `set_000563` (1.35 M, the largest); synthetic (`data/synth`, seed 2026) `set_004_e_many`
+(30 types, 3 circles, up to 254 vertices), `set_013_e_many` (22 types, up to 256),
+`set_039_d_hivert` (8 types, 3843 vertices per set). Throughput: `--threads 4 --time 20`, one
+solver process at a time on a quiet machine. Function split: gprof (`-pg`, linked with
+`-Wl,--disable-dynamicbase`, otherwise the profile is empty). MinGW gprof samples only the main
+thread and its `mcount` is not thread-safe (a `-pg` build with a 4-thread phase 1 hung), so each
+profile is a `--threads 1 --time 30` run minus a `--phase1-only` run of the same file. CRT functions
+(`fmin`, `fmax`, `__isnan`, `nearbyint`) have no call counts, so the split is by self time. Per-stage
+counters come from a scratch build with counters in `collide`, `Grid::query` and `State::eval`
+(`--threads 1 --time 30`, phase-2 delta). The scratch builds and scripts are not in the repo.
+
+**Per phase, before** (`--threads 4 --time 20`; µs/eval from the fixed-work runs below, 1 worker):
+
+| file | colShape vertices of the moved item (mean) | phase 1 | phase-2 evals/s per worker | µs per eval |
+|---|---|---|---|---|
+| set_000376 | 11.7 | 0.98 s | 470 k | 2.2 |
+| set_000046 | 21.6 | 3.04 s | 351 k | 2.8 |
+| set_000563 | 14.3 | 1.82 s | 459 k | 2.0 |
+| set_004_e_many | 135.9 | 8.04 s | 142 k | 10.8 |
+| set_013_e_many | 54.0 | 11.87 s (cap 12 s, variants cut) | 57 k | 15.8 |
+| set_039_d_hivert | 75.3 | 3.74 s | 212 k | 4.6 |
+
+**Phase-2 hotspots, before** (share of phase-2 self time):
+
+| function group | 376 | 046 | 563 | e004 | e013 | d039 |
+|---|---|---|---|---|---|---|
+| CRT `fmin`/`fmax` + `__isnan` (called from `collide` edge boxes, `overlapProxy`, `clampIfp`) | 30.1 % | 30.5 % | 27.2 % | 46.1 % | 45.0 % | 54.5 % |
+| `collide::overlapProxy` | 43.5 % | 38.7 % | 43.2 % | 4.2 % | 8.1 % | 12.6 % |
+| `collide::collide` self (pole fail-fast, edge boxes) | 16.1 % | 16.7 % | 13.8 % | 18.7 % | 21.1 % | 18.2 % |
+| `geom::segmentsIntersect` | 0.8 % | 1.2 % | 0.9 % | 22.2 % | 18.9 % | 2.8 % |
+| `Grid::query` | 3.8 % | 6.5 % | 4.3 % | 1.2 % | 1.9 % | 1.8 % |
+| `geom::pointInPolygon` | 1.5 % | 2.0 % | 1.4 % | 3.6 % | 2.2 % | 3.2 % |
+| append BLF (Clipper, NFPs) when N advances | 0.9 % | 0.0 % | 3.9 % | 2.5 % | 0.0 % | 3.4 % |
+| sampling, coordinate descent, `eval` self, `translateInto` | 2.5 % | 2.4 % | 3.9 % | 0.6 % | 1.2 % | 3.2 % |
+| allocation, state copies (`poses`/`restore`), weights, validator | ≤ 0.5 % | ≤ 0.5 % | ≤ 0.3 % | ≤ 0.7 % | ≤ 0.8 % | ≤ 0.1 % |
+
+GCC inlines `std::fmin`/`std::fmax` (as `minsd`/`maxsd`) only under `-ffinite-math-only
+-fno-signed-zeros`. Without those flags every call goes to the MinGW CRT, which calls `__isnan`
+again. The proxy loop makes one such call per pole pair (100 per proxy on training pieces) and the
+edge stage of `collide` makes 4 per edge. NFP generation, the validator and allocation are not
+phase-2 hotspots. Phase 1 is a different story: the CRT `nearbyint` (x87 `fldcw`/`frndint`/`fclex`,
+called by Clipper's sweep line) is **48–75 % of phase-1 time** on these files.
+
+**Work per evaluation** (counters, phase 2; the speed-ups below do not change them):
+
+| | 376 | 046 | 563 | e004 | e013 | d039 |
+|---|---|---|---|---|---|---|
+| narrow tests (grid neighbours) per eval | 3.0 | 3.4 | 2.7 | 4.4 | 6.7 | 3.2 |
+| decided by a pole overlap | 46 % | 49 % | 48 % | 18 % | 14 % | 28 % |
+| reaching the edge stage | 54 % | 51 % | 52 % | 82 % | 86 % | 73 % |
+| edges scanned per edge stage (B + A) | 28 | 39 | 33 | 172 | 68 | 138 |
+| segment tests per edge stage | 1.5 | 1.7 | 1.3 | 81 | 33 | 6.9 |
+| proxy calls per eval / pole pairs per proxy | 2.1 / 100 | 2.3 / 100 | 1.9 / 100 | 2.1 / 49 | 2.5 / 66 | 2.1 / 68 |
+| evals that stop early at their bound | 86 % | 86 % | 86 % | 87 % | 86 % | 86 % |
+
+The containment step (`pointInPolygon`) never decided a collision. The grid query returns only
+boxes that overlap, so the AABB step of `collide` never rejects.
+
+**Heavy-synth diagnosis.** *0 evaluations* was a property of the code before §14.14. In
+`runs/20261214-123427_synth_base` (20 s, 4 threads), 15 of the 54 packable files made 0 phase-2
+evaluations. The logs show four causes, and none of them is the per-evaluation cost:
+(a) phase 1 overran its cap: `set_004` spent 19.2 s and `set_021` 17.2 s in phase 1, because single
+NFPs of 250-vertex shapes take seconds and the deadline is only checked between NFPs; phase 2 then
+had ≤ 0.01 s;
+(b) every variant was cut with n0 = 0, so each worker first had to build a one-set BLF on the
+exact shapes, and that BLF did not finish: `set_039` spent all 5.1 s of phase 2 there (NFPs of
+182 vertices, 152 ms each), and so did 012, 022, 031, 032, 040, 043, 052 and 057 (3.9–6.5 s
+each; 012 and 052 still got n = 1–2 from those BLFs alone);
+(c) a piece fits at no policy angle (013, 023, 058), so the append BLF fails and the worker exits
+at once (≤ 0.003 s);
+(d) `set_025_h` made 104 M `separate()` calls and 0 evaluations. The piece h25_strip0 is longer than
+L at its angle, so its IFP is empty and `clampIfp` leaves it in place. `separate()` then sees no
+collision and reports success, the length never drops, and `explore()` spins until the deadline.
+The §14.14 fixes (floors, fallback angles, NFP cap) removed (a)–(d) on this set. No current run
+shows 0 evaluations (`runs/20261214-132403_synth_fix`: every file that runs phase 2 is above 16 k
+evaluations/s per worker).
+
+Today the heavy files lose time in two ways. **Phase 1** takes 8.0 / 11.9 / 3.7 s of the 17.5 s at
+`--time 20` (≤ 12 % of the default 100 s), and 73–75 % of that is `nearbyint`. **An evaluation**
+costs 4.6–15.8 µs against 2.0–2.8 µs on training, and the cost follows the vertex count. The moved
+item has 54–136 colShape vertices against 12–22. The edge stage scans 68–172 edges and runs 7–81
+segment tests against 28–39 and 1.3–1.7. 73–86 % of the narrow tests reach the edge stage, because
+10 poles cover a star or a wavy outline poorly. Collide, segment tests and the CRT calls are
+75–87 % of phase 2. Cause (d) is still possible in principle: nothing stops `explore()` when an
+item's IFP is empty at `Lc`. It was not seen after §14.14 (open).
+
+**Speed-ups ranked by gain / effort** (estimates from the profile; measured where marked):
+
+| # | change | same result? | expected | measured | effort | status |
+|---|---|---|---|---|---|---|
+| 1 | inline `fmin`/`fmax` with the CRT's exact semantics in `collide`, `State`, `refine` | yes | removes the 27–55 % CRT share: 1.4–2.2× | **1.35–1.67×** | trivial | **done** |
+| 2 | phase 1: let GCC inline `nearbyint` as SSE4.1 `roundsd` (`-msse4.1`; the same round-to-nearest-even result) | yes | phase 1 2–4× | scratch build, phase 1 uncapped, 4 threads: 0.94→0.57, 2.99→1.43, 1.84→0.91, 8.0→2.9, 15.0→4.5 (cut at 12 s today), 3.8→1.2 s; phase-1 outputs byte-identical on 6 files, full fixed-work runs identical on 4, phase 2 unchanged | one compile flag, but the binary then needs an SSE4.1 CPU (every x86-64 since 2008–2011) | rejected (2026-12-16): keep the baseline x86-64 target; a judge CPU without SSE4.1 would crash on every file |
+| 3 | early exit inside the proxy: return once `sum + w·sqrt(alpha_partial)·sqrt(lamA·lamB)` reaches the eval bound | yes | 86 % of evals stop at the bound: 5–15 % on training | **+4–9 % training, 0–4 % synth** | small | **done** |
+| 4 | edge-chunk boxes (one box per 8 consecutive edges, local frame + offset) to skip whole chunks against the AABB-intersection box | yes (same edge pairs tested) | edge scan 68–172 → ~30 per edge stage: 1.2–1.4× heavy, ~1.0× training | — | medium | no |
+| 5 | one pass over the pole pairs for `collide`'s fail-fast and the proxy (same summation order) | yes | saves the fail-fast pass for the ~70 % of narrow tests that collide: 1.05–1.15× training | — | medium | no |
+| 6 | exact coarse-superset filter before the edge stage (coarse shapes disjoint ⇒ colShapes disjoint) | yes | only for the 14–73 % of edge-stage tests that do not collide; uncertain for interlocking stars | — | medium | no |
+| 7 | grid cells that hold the boxes (no `where_[]` indirection), order kept | yes | Grid 2–11 %: 1.02–1.05× | — | small | no |
+| 8 | translate the candidate ring lazily (only when a neighbour reaches the edge stage) | yes | `translateInto` 0.3–1.6 %: ≤ 1.02× | — | small | no |
+| 9 | coarser colShape for heavy types (`--param`) | no: fewer feasible poses | collide cost ∝ vertices: 3–5× on 250-vertex types; costs density like the NFP cap (§14.14) | — | small | no |
+| 10 | time-capped phase 1 on heavy files (`--param`) | no | frees 4–9 s at `--time 20`, ≤ 9 % of the 100 s budget; #2 gives most of it for free | — | small | no |
+| 11 | better thread use | no | 16 workers on 8 cores already give ~200 k vs ~400 k evals/s per worker (§13.2): SMT adds no evaluations; only overlapping phase 1 and 2 would help, and that changes the search | — | medium | no |
+| 12 | fewer allocations / state copies in the inner loop | yes | ≤ 0.8 % of phase 2 (`eval` reuses member buffers): nothing to gain | — | — | no |
+
+**Implemented (pure speed-ups, in the tree, no flag).**
+
+1. `geom::fastMin` / `geom::fastMax` (`geom/vec.hpp`): `(x <= y || y != y) ? x : y` and
+   `(x >= y || y != y) ? x : y`. These are the MinGW CRT's `fmin`/`fmax`, read from its
+   disassembly: x on ties, x when y is NaN, otherwise y. They give the same bits for every input,
+   ±0 and NaN included. They replace `std::fmin`/`std::fmax` in `collide/collide.cpp`,
+   `opt/state.cpp` and `opt/gls.cpp`. The validator (`geom/polygon.cpp`, `validate/`) is untouched.
+2. `collide::addOverlapBelow(A, B, w, sum, ub)` (`collide/collide.cpp`), called by `State::eval` in
+   place of `sum += w * overlapProxy(A, B)`. Both functions share the pole-pair term `poleTerm`.
+   After each outer pole it checks whether `sum + w·(sqrt(alpha)·sqrt(lamA·lamB))` has reached the
+   bound. Every term is > 0 and every rounded step is monotone, so a partial value ≥ ub proves the
+   full one is ≥ ub. Below the bound the value is the old expression bit for bit. Every caller of
+   `eval` only tests `v < bound`, so it gets the same answer. `addPairs`/`load` keep the exact
+   `overlapProxy`.
+
+Collision shapes, the tests that decide feasibility and the validator are unchanged.
+
+**Proof: identical output at fixed work.** §13.4's `--threads 1 --iters N` reproduces only when
+phase 1 finishes inside its cap. With one thread, phase 1 of set_000046 and of all three synth
+files is cut at 12 s. Two test knobs fix that: `--p1-threads T` (phase-1 threads) and `--p1-cap S`
+(phase-1 cap). Both default to today's behaviour (`main.cpp`). The knobs change nothing:
+set_000376 `--threads 1 --iters 300` on the old binary and `--threads 1 --p1-threads 4 --p1-cap 300
+--iters 300` give byte-identical files. Protocol: `--threads 1 --p1-threads 4 --p1-cap 300 --time
+3000 --seed 1 --iters K`, base = the tree before this section, new = both speed-ups. Phase 1 was
+never cut. The outputs were compared with a byte compare, and every new output passes
+`tools/checker.py`.
+
+| file | K | n | evals (both) | phase 2 base → new | evals/s base → new | speed-up (#1 alone) | output |
+|---|---|---|---|---|---|---|---|
+| set_000376 | 1500 | 36 | 10 066 351 | 22.48 → 15.14 s | 448 k → 665 k | 1.49× (1.35×) | identical |
+| set_000046 | 1500 | 17 | 4 296 659 | 12.18 → 8.28 s | 353 k → 519 k | 1.47× (1.37×) | identical |
+| set_000563 | 1500 | 5 | 3 344 522 | 6.68 → 4.38 s | 501 k → 763 k | 1.52× (1.42×) | identical |
+| set_004_e_many | 600 | 1 | 857 014 | 9.29 → 5.84 s | 92 k → 147 k | 1.59× (1.58×) | identical |
+| set_013_e_many | 600 | 3 | 1 866 124 | 29.53 → 18.73 s | 63 k → 100 k | 1.58× (1.54×) | identical |
+| set_039_d_hivert | 600 | 2 | 1 114 502 | 5.09 → 2.92 s | 219 k → 381 k | 1.74× (1.67×) | identical |
+
+**Evaluations/s at `--threads 4 --time 20`** (before = the same tree without the two speed-ups;
+one process at a time). The runs are time-limited, so they follow different trajectories (e004:
+1.26× here against 1.59× at fixed work). n is unchanged, and every output passes `checker.py`.
+
+| file | phase 1 before / after | evals/s per worker before → after | ratio | GLS iterations before → after | n |
+|---|---|---|---|---|---|
+| set_000376 | 0.98 / 0.92 s | 470 k → 733 k | 1.56× | 6 417 → 10 726 | 36 / 36 |
+| set_000046 | 3.04 / 3.00 s | 351 k → 515 k | 1.47× | 6 458 → 8 316 | 17 / 17 |
+| set_000563 | 1.82 / 1.86 s | 459 k → 719 k | 1.57× | 8 763 → 11 759 | 5 / 5 |
+| set_004_e_many | 8.04 / 7.97 s | 142 k → 180 k | 1.26× | 2 710 → 2 655 | 1 / 1 |
+| set_013_e_many | 11.87 / 11.88 s | 57 k → 95 k | 1.67× | 338 → 603 | 3 / 3 |
+| set_039_d_hivert | 3.74 / 3.74 s | 212 k → 372 k | 1.76× | 4 939 → 7 186 | 2 / 2 |
+
+Tests after the change: `nest_tests` 54 825 checks, 0 failed (the `opt_explore` group runs
+`improve()` twice and requires identical results); `python -m pytest tools/tests` 104 passed.
+
+Not measured: a bench of the WA effect (the change is a pure speed-up, worth roughly
++50 % phase-2 time, cf. §14.6); 16-thread rates; Linux builds (glibc's `fmin` may pick the other
+zero on ties, where the inline helpers keep the MinGW choice).
+
+### 14.17 Phase-2 compression (2026-12-15)
+
+Question: can phase 2 compress the N = n + 1 strip further (§14.15: 80 % of WA is packing headroom;
+1 % of L more compression ≈ +92 sets per 1000 files)? Prototypes behind `--param` knobs (default off),
+A/B by total WA. Script: `research/p2c_compare.py` (total WA, sets, mean excess of the first unsolved N,
+and the continuous score WAc below). Binaries: `runs/bin/p2c_base` (tree before this section),
+`runs/bin/p2c_proto1` (step 0 + knobs; with default flags byte-identical to p2c_base: `--threads 1
+--iters 400 --seed 7` on set_000119, `cmp`).
+
+**Step 0: no-op `separate()` spin (§14.16 cause (d)).** An item whose current angle is longer than the
+shrunk container (empty IFP) was left outside it by `clampIfp`; `separate()` saw no collision and
+returned Feasible at once, `usedLength()` never dropped, and `explore()` looped until the deadline
+(with `--iters` and no deadline it would never stop: no GLS iteration is counted). Fix
+(`opt/explore.cpp`): `fitContainer(State&)` runs after every shrink and moves each item whose angle no
+longer fits to the fitting policy angle of least weighted overlap (clamped into its IFP);
+`minFitLength(State&)` is checked once per `explore()`: when some type fits [0, L] × [0, W] at no
+policy angle, `explore()` returns at once and counts `ExploreStats::unreachable`, and the worker
+stops (`nest: phase2 worker k: N=… unreachable`). On training data neither ever fires (outputs
+byte-identical). Test group `opt_step0`: a 110 × 20 strip placed flat in a 100 × 120 sheet (explore
+reaches L in 20 `separate()` calls, < 1 ms; with the fix disabled: 34.8 M no-op calls until the 5 s guard, no layout), and a 120 × 60
+piece in a 100 × 50 sheet (returns at once, `unreachable` = 1, 0 `separate()` calls).
+
+**Where phase-2 time goes at the plateau** (`NEST_DEBUG=1`, `--threads 4 --time 40`, set_000145 /
+463 / 030). The plateau time of §14.2 is spent in a few long failed separations. A failed
+`separate()` lasts 1.2–9.6 s (200–1200 GLS iterations: 3 strikes of ≥ 50 non-improving
+iterations; 1–26 colliding pairs left); a successful one 0.04–5 s. With the defaults (r0 = 1 %,
+×1.5 on success up to 2 %, `failMode 1` = 4 disrupt-and-retry attempts at the same length, then
+r / 2 down to 0.1 %) one length gets five attempts before r halves. set_000463: lbest 6058.1 at
+6.3 s, 0.97 % above L = 6000, so every worker tried ltry = L, four or five times each, until the
+end (35 s: 14 failures of 4.2–9.6 s, 4 attempts cut by the deadline), no success. set_000145:
+plateau from 5.8 s to 24.4 s; the one success came at r = 0.5 %, and the workers that adopted
+it went back to r0 = 1 % (share mode) and failed again.
+
+**Sparrow** (Gardeyn & Wauters 2025, github.com/JeroenGar/sparrow, `src/optimizer/{explore,compress,
+separator}.rs`, `src/config.rs`; read for ideas, no code copied) against phase 2:
+
+| | sparrow | phase 2 (before) |
+|---|---|---|
+| exploration step | fixed 0.1 % of the width per success | r0 1 %, ×1.5 per success up to 2 %, /2 per failure down to 0.1 % |
+| split of a shrink | exploration: items right of the strip centre shift; compression: random x | items beyond the new length are clamped at the right end (`shrinkMode 0`) |
+| failure | never backs off: pool of failed (infeasible) layouts sorted by loss, pick a rank by the absolute value of N(0, 0.25) × pool size, disrupt, separate again at the same width | 4 retries (disrupt the last failed state) at the same length, then back to the best feasible layout with r / 2 |
+| disruption | swap two large items (the largest types that together hold 75 % of the total convex-hull area) of different area and diameter, and move the items whose pole of inaccessibility lies inside one of them along with it | swap two items of different types from the largest quarter (by area) whose rotated boxes are similar |
+| compression phase | last 20 % of the time: from the best feasible layout, shrink by a step decaying linearly in time from 0.05 % to 0.001 % at a random split, separate (100 iterations / 5 strikes), keep on success, revert on failure | none (the exploration loop runs to the deadline) |
+| separator | 200 non-improving iterations (100 in compression), strikes counted when the strike's best loss is not 2 % below its start, 3 workers move the items in their own order and the best is kept | 50 non-improving iterations (an improvement must be 1 %), 3 strikes, one worker per layout; workers share the best layout |
+| GLS weights | ×(1.2 + 0.8·o/o_max) on colliding pairs, ×0.95 otherwise, clamp [1, 1e10] | same constants, no upper clamp |
+| sample counts | 50 container + 25 focused, 3 descents | 32 + 32, 3 descents |
+
+**Candidates** (all `--param` knobs in `opt::Params`, default off; `research/p2c_compare.py`):
+
+| knob | default | effect when set |
+|---|---|---|
+| `r0`, `rMax`, `rMin`, `maxContFails` (existing) | 0.01, 0.02, 0.001, 4 | first step, cap after successes (×1.5), floor after failures (/2), disrupt-and-retry attempts at one length |
+| `rCapFail` | 0 (off) | after the first failed separation of an N, steps are capped at this value |
+| `adoptR` | 0 | share mode: 1 = a worker that adopts a shorter layout keeps its r instead of restarting at r0 |
+| `stepDiv` | 1 (off) | worker k shrinks by r · stepDiv^−(k mod 4): a portfolio of step sizes over the workers |
+| `splitMode`, `splitBelow`, `splitK` | 0, 1.0, 16 | steps with r ≤ splitBelow shift the items right of a split x left by the step instead of clamping at the right end: 1 = random x (sparrow compression); 2 = sparse split: the x of least created overlap among splitK random positions and the right-end clamp (`State::splitCost`, exact for interior x) |
+| `nMaxSmall` | 0 (off) | nMax of `separate()` for steps r ≤ splitBelow (fail fast); not benched |
+| `rJump` | 0 (off) | once lbest − L ≤ rJump · (first lbest), try L directly; the next direct try waits until the gap to L has halved |
+
+WAc = Σ (L·W − n_c·A_set) with n_c = n + max(0, 1 − δ), δ = (n + 1)(1 − L/len) (§14.15): the
+contest WA with the unfinished set n + 1 credited by the share of it that fits at the best length
+reached. It moves with every shrink, not only when a set completes, so it separates candidates that
+the set counts cannot (paired standard error over files given as ±). Every run below: 100 % valid,
+0 timeouts, `--threads 4 --jobs 3` (12 threads), same binary `p2c_proto1`.
+
+**Screen: 50-file tuning sample** (`--sample 50 --sample-seed 11 --time 20`, seed 1 unless noted;
+differences against base seed 1, WA in 10⁶; "excess" = mean len/L − 1 of the first unsolved N):
+
+| run | knobs | total WA | sets | dWA | sets gained / lost | dWAc ± se | excess |
+|---|---|---|---|---|---|---|---|
+| base | — | 96.555 | 941 | — | — | — | 3.61 % |
+| base, seed 2 (noise) | — | 95.988 | 943 | −0.57 | 3 / 1 | +0.06 ± 0.34 | 3.75 % |
+| cf1 | `maxContFails=1 rMin=0.0002` | 96.782 | 940 | +0.23 | 1 / 2 | −0.39 ± 0.36 | 3.35 % |
+| **small** | `r0=0.002 rMax=0.005 rMin=0.0002 maxContFails=1` | 97.075 | 940 | +0.52 | 3 / 4 | **−1.59 ± 0.36** | 2.93 % |
+| small, seed 2 | same | 96.591 | 941 | +0.04 | 2 / 2 | −1.23 ± 0.37 | 3.17 % |
+| small3 | small, `rMax=0.003` | 96.710 | 941 | +0.16 | 2 / 2 | −1.03 ± 0.37 | 3.18 % |
+| small10 | `r0=0.005 rMax=0.01 rCapFail=0.005 rMin=0.0002 maxContFails=1` | 96.638 | 940 | +0.08 | 1 / 2 | −0.75 ± 0.36 | 3.17 % |
+| sparrow step | `r0=rMax=rMin=0.001 maxContFails=100000` | 97.274 | 939 | +0.72 | 1 / 3 | −1.07 ± 0.38 | 3.01 % |
+| cap | `rCapFail=0.005 rMin=0.0002 maxContFails=1 adoptR=1` | 96.346 | 942 | −0.21 | 3 / 2 | −0.83 ± 0.30 | 3.39 % |
+| div | `stepDiv=2 rMin=0.0002 maxContFails=1 adoptR=1` | 97.099 | 939 | +0.54 | 1 / 3 | −1.29 ± 0.30 | 3.01 % |
+| cap + sparse split | cap, `splitMode=2 splitBelow=0.005` | 96.802 | 941 | +0.25 | 3 / 3 | −0.38 ± 0.38 | 3.36 % |
+| cap + random split | cap, `splitMode=1 splitBelow=0.005` | 97.232 | 939 | +0.68 | 2 / 4 | −0.61 ± 0.41 | 3.17 % |
+| adoptR | `adoptR=1` | 96.187 | 941 | −0.37 | 2 / 2 | +0.36 ± 0.34 | 3.76 % |
+| small + mU 3 | small, `mU=3` | 99.497 | 933 | +2.94 | 0 / 8 | +2.33 ± 0.48 | 3.36 % |
+| small + mD 0.9 | small, `mD=0.9` | 97.318 | 939 | +0.76 | 1 / 3 | −1.71 ± 0.38 | 2.82 % |
+| small + jump | small, `rJump=0.015` | 97.571 | 939 | +1.02 | 1 / 3 | −0.41 ± 0.40 | 3.12 % |
+
+Reading of the screen:
+
+- **Smaller steps compress further, and that is the only strong effect.** Every run with steps
+  ≤ 0.5 % and one retry (small, small3, sparrow step, div, small + mD 0.9) shortens the unsolved
+  strip: WAc −1.0 to −1.7 × 10⁶ (3–5 se), mean excess 3.61 % → 2.8–3.2 %. A separation of a
+  0.5 % step succeeds more often and is cheaper (200-file slice, below: 80.7 `separate()` calls
+  per file instead of 23.5, 22 % feasible instead of 13 %, 11 255 GLS iterations per file instead
+  of 6 048 in the same time). Steps that stay large first (cap, small10: 1 % until the first
+  failure) give about half of it.
+- **The shorter strip does not complete more sets at 20 s.** Sets: −1 / 0 (small seeds 1 / 2),
+  −2 (sparrow step), 3–4 files gained and 3–4 lost per run, i.e. the same churn as the base seed
+  pair (3 / 1). The lost files (set_000092, 609, 630, 665 for small) end 0.14–1.65 % short of the
+  lost N. On set_000630 (debug log) small stalled 0.39 % above L, while the base got there with a
+  1 % jump: the base tries ltry = L as soon as L is within r ≤ 2 % of lbest, small only within
+  0.5 %.
+- **Sparse split (splitMode 2) does not help.** Against cap alone: dWAc +0.45 ± 0.29 (worse),
+  sets −1; random split (splitMode 1, sparrow's compression move): +0.22 ± 0.36, sets −3.
+  The sparse split picks the split of least created overlap (`State::splitCost`, checked exact
+  against `shrinkAt` in `opt_compress`), but the share of successful separations stays where it
+  was (15 % against 14 % for cap; 3.8 against 3.7 successes per file), so a lower starting overlap
+  does not make the shrink easier to resolve.
+- **Adoption without the r reset** (adoptR alone): noise (+0.36 ± 0.34).
+- **Direct tries at L on top of small steps** (rJump 0.015, written after the 200-file runs below
+  to recover the lost files): worse than small alone (WAc +1.18 ± 0.41, sets −1; −2 against the
+  base). A failed try at L costs a long separation and the time is missing from the small steps.
+- **GLS constants:** mU 3 is clearly worse (+3.9 ± 0.4 WAc and −7 sets against small), mD 0.9
+  is equal to small (−0.12 ± 0.30). The defaults stay (they are sparrow's).
+
+**200-file slice** (`--range 200 399 --time 20`, training files set_000200–399; two of them,
+set_000247 and 310, are also in the tuning sample). "se" is the paired standard error over files
+of the total-WA difference against base seed 1.
+
+| run | total WA | sets | dWA ± se | sets gained / lost | dWAc ± se | excess |
+|---|---|---|---|---|---|---|
+| base, seed 1 | 376.069 | 3677 | — | — | — | 4.03 % |
+| base, seed 2 (noise) | 377.730 | 3674 | +1.66 ± 2.28 | 8 / 11 | −0.43 ± 0.72 | 3.89 % |
+| small, seed 1 | 374.922 | 3679 | −1.15 ± 1.98 | 10 / 8 | −6.90 ± 0.68 | 3.57 % |
+| small, seed 2 | 375.793 | 3677 | −0.28 | 10 / 10 | −6.57 ± 0.68 | 3.56 % |
+| cap, seed 1 | 376.571 | 3676 | +0.50 ± 1.75 | 7 / 8 | −1.55 ± 0.62 | 3.88 % |
+
+Two seeds each: base 376.90 × 10⁶ (3675.5 sets), small 375.36 × 10⁶ (3678 sets): small is
+1.54 × 10⁶ (0.41 %) lower, less than the measured seed noise of the base (1.66 × 10⁶ between its two
+seeds; 0.87 × 10⁶ between the two seeds of small). The compression itself is not in doubt
+(WAc −6.6 to −6.9 × 10⁶ at 10 se, excess 4.0 % → 3.6 % in every quartile of A_set), but at 20 s it
+does not turn into sets beyond noise. That is about what §14.15 predicts: a uniform 0.5 % shorter
+strip gains 27 sets per 1000 files, ≈ 5 on 200 files (seen: +2.5), less than the 8–11 files that
+gain or lose a set between two seeds of the same configuration. One or two seeds of a 200-file run at
+20 s cannot resolve an effect of this size.
+
+**Synthetic (60 files) and ESICUP held-out (24 files)**, `--all --time 20`, against base seed 1:
+
+| set | run | total WA | sets | dWA | gained / lost | dWAc ± se | excess |
+|---|---|---|---|---|---|---|---|
+| synth | base, seed 1 | 226.850 | 208 | — | — | — | 14.97 % |
+| synth | base, seed 2 (noise) | 227.126 | 209 | +0.28 | 2 / 1 | +0.31 ± 1.05 | 15.59 % |
+| synth | small | 226.097 | 208 | −0.75 | 1 / 1 | −1.02 ± 0.63 | 14.66 % |
+| synth | cap | 225.661 | 208 | −1.19 | 2 / 2 | −0.67 ± 0.59 | 15.81 % |
+| ESICUP | base, seed 1 | 96.834 | 67 | — | — | — | 7.41 % |
+| ESICUP | base, seed 2 (noise) | 96.834 | 67 | 0 | 0 / 0 | +0.01 ± 0.26 | 7.26 % |
+| ESICUP | small | 96.834 | 67 | 0 | 0 / 0 | −0.56 ± 0.35 | 6.24 % |
+| ESICUP | cap | 96.834 | 67 | 0 | 0 / 0 | −0.05 ± 0.13 | 7.26 % |
+
+Neither loses on synth or ESICUP. On ESICUP the set counts do not move at all: 14 of the 24 files
+already place the upper bound `ub_gap`, set_gardeyn9 logs no length for n + 1, and the other 9 end
+6–7 % (mean) short of the next set, too far for any step schedule at 20 s.
+
+**100 s confirmation** (50-file sample, `--time 100`, seed 1, `p2c_proto1`; ≈ 28 min per run):
+
+| run | total WA | sets | dWA ± se | sets gained / lost | dWAc ± se | excess | `separate()` per file (feasible) |
+|---|---|---|---|---|---|---|---|
+| base | 94.544 | 946 | — | — | — | 3.31 % | 81.5 (6 %) |
+| small | 92.968 | 950 | −1.58 ± 0.98 | 4 / 0 | −1.57 ± 0.27 | 3.25 % | 218.2 (18 %) |
+
+At 100 s the compression does convert: small gains set_000194 (29 → 30), 573 (34 → 35), 644
+(35 → 36) and 669 (7 → 8), where the base ended 0.2–1.3 % short, and loses none. One seed only:
+the 20 s seed noise on these 50 files is 0.57 × 10⁶ (per-file se 0.64 × 10⁶), so −1.58 × 10⁶ is
+1.6 se. (Base 100 s against base 20 s: +5 sets, −2.01 × 10⁶, in line with §14.6.)
+
+**Decision: no default changes.** The only change in default behaviour is the step-0 fix, which
+never fires on the training data (outputs byte-identical with `p2c_base`: set_000119 `--threads 1
+--iters 400 --seed 7`, set_000987 `--threads 1 --iters 3000 --seed 3`). The best candidate, small
+(`r0=0.002 rMax=0.005 rMin=0.0002 maxContFails=1`), compresses clearly (WAc −6.6 × 10⁶ ± 0.7 on
+200 files, −1.2 to −1.6 × 10⁶ on 50, better on synth and ESICUP) and does not lose on synth or
+ESICUP, but it misses the brief's gate: on the 200-file slice at 20 s its two-seed mean is
+1.54 × 10⁶ below the base's, less than the base's own seed difference (1.66 × 10⁶). The 100 s run
+suggests that the 20 s gate understates it: with 5× the time the extra compression completes sets
+(4 / 0), but that is one seed on 50 files. Next step, if wanted: the same gate at 100 s on the 200-file slice, one
+seed per arm first (≈ 1.8 h per run at `--jobs 3 --threads 4`):
+
+```
+python tools/bench.py --range 200 399 --jobs 3 --label p2c200x100_base_s1 --solver <abs>/runs/bin/p2c_proto2/nest.exe -- --threads 4 --seed 1
+python tools/bench.py --range 200 399 --jobs 3 --label p2c200x100_small_s1 --solver <abs>/runs/bin/p2c_proto2/nest.exe -- --threads 4 --seed 1 --param r0=0.002 --param rMax=0.005 --param rMin=0.0002 --param maxContFails=1
+python research/p2c_compare.py p2c200x100_small_s1 --ref p2c200x100_base_s1
+```
+
+Switching it on is then a four-number change of `opt::Params` (`r0`, `rMax`, `rMin`,
+`maxContFails`), followed by `nest_tests`.
+
+**100 s gate on the 200-file slice (2026-12-16, done).** Commands above, `p2c_proto2` (= commit
+`02dbe1f`), runs `runs/20261216-072303_p2c200x100_base_s1` and `runs/20261216-091217_p2c200x100_small_s1`:
+
+| run | total WA | sets | dWA | sets gained / lost | dWAc ± se | excess | invalid |
+|---|---|---|---|---|---|---|---|
+| base | 368.000 | 3696 | — | — | — | 3.66 % | 0 |
+| small | 368.170 | 3696 | +0.17 | 6 / 6 | −5.41 ± 0.72 | 3.25 % | 0 |
+
+Small compresses further again (WAc −5.4 × 10⁶, mean excess 3.66 → 3.25 %) but on 200 files at
+100 s that extra length does not turn into sets: 6 gained, 6 lost, total WA +0.17 × 10⁶. The 4 / 0
+of the 50-file run was noise. **Decision stands: defaults unchanged**; small stays a `--param`
+option. Compressing a few tenths of a percent further does not reach the next set (mean excess
+3.25 %); a gain would need a step of ≥ 3 % in packing density, not a different step schedule.
+
+**Tests.** `nest_tests`: 55 040 checks, 0 failed (new groups `opt_step0`, 16 checks, and
+`opt_compress`, 199 checks: `splitCost` equals the overlap after `shrinkAt` on 60 random splits
+and its early exit holds; explore with splitMode 1 and 2 keeps every feasible state inside the
+container and collision-free, lengths decreasing, and validates). With the two step-0 calls
+disabled, `opt_step0` fails 6 checks (34.8 M no-op `separate()` calls in 5 s, no layout; the
+unreachable case is not detected). `python -m pytest tools/tests`: 108 passed. Every bench output
+of this section passed `tools/checker.py` (0 invalid in all runs).
+
+**Code left in the tree** (all default off, reachable only through `--param`): `splitMode`,
+`splitBelow`, `splitK`, `nMaxSmall`, `adoptR`, `stepDiv`, `rCapFail`, `rJump` in `opt::Params`;
+`State::splitCost`, `State::maxHalfWidth`, `shrinkSparse` and `ExploreHooks::rScale`. Binaries:
+`runs/bin/p2c_base` (before), `runs/bin/p2c_proto1` (all runs except small + jump),
+`runs/bin/p2c_proto2` (+ `rJump`).
+
+## QTest1 checkpoint history and R0 scope · 19 December 2026
+
+The following two checkpoint entries describe QTest1 at `f228456`. Their verification scope predates the merge with main at `f8c0f3a`.
+
 ## S1 publication checkpoint · 18 December 2026
 
 The [S1 implementation and fault matrix](S1-publication.md) supersede the old fixed temporary path and direct-write fallback. Under the same mutex, the CLI serializes to an exclusively created sibling, checks the complete write, flush and close, then requests one same-directory replacement. Only a successful replacement permits updated counts or a successful strict callback. Publication errors latch exit 2, including watchdog shutdown. The tested Windows sharing denial retained the incumbent. No change to acceptance rules or search. See the platform and packaging limitations before using any new reference.
@@ -943,3 +1706,12 @@ The [S1 implementation and fault matrix](S1-publication.md) supersede the old fi
 ## S2 capacity checkpoint · 18 December 2026
 
 The [S2 proof and numerical inventory](S2-bounds.md) supersede earlier hard count formulas. The original-geometry area cap now encloses the tolerated sheet upward and the aggregate demand downward. A second cap applies the planar Brunn–Minkowski inequality independently to each required occurrence at a conservative half-gap. Search uses the smaller certified ceiling. The previous estimate only selects the initial target scale. Keep search limits, inset margins and sampled offsets separate from proofs of infeasibility. Exact-fit coverage and checker equivalence remain open.
+
+### R0 reconciliation
+
+The merged candidate keeps main's geometry, floors, coarse search, ordinary portfolio, bounded overlap evaluation and phase-two fit handling. It retains QTest1's checked writer, area enclosures, initial target hint and [local scoring correction](S2-Q.md). Two contracts remain open.
+
+- R1 must verify publication errors across both floor callbacks and coarse N-search. The existing floor exception handler can classify a failed callback as floor infeasibility. The earlier S1 tests do not cover this combination.
+- R2 must review main's additional `noFit` veto after the S2 ceilings. The scan uses one epsilon of total span while the tolerated sheet allows one per edge. A zero after this veto is not a certified S2 impossibility result. No fit tolerance or proof changed in R0.
+
+The [research history](../research/Fabric_Nesting_Research_History_v1.0.md) and [motif record](../research/motif.md) retain the isolated D1, D2, L0 and M1 evidence. M and O remain closed, U1 rejected, and U3, M2 and D3-B deferred. U2 remains conditional. No research treatment is enabled by this reconciliation. No corrected reference or competition qualification follows.

@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "io/capacity.hpp"
+#include "geom/fit.hpp"
 #include "geom/offset.hpp"
 #include "geom/poles.hpp"
 
@@ -35,19 +36,59 @@ geom::Ring parseVertices(const json& verts, const std::string& id) {
     return r;
 }
 
-void buildPolygonShapes(PieceType& t) {
-    const geom::Ring inflated = geom::inflateMiter(t.orig, kColDelta);
-    t.col = collide::makeShape(geom::simplifyOutward(inflated, kSimplifyFrac));
-    t.nfpShape = geom::inflateMiter(t.col.ring, kNfpExtra);
-    for (int k = 0; k < 4; ++k) t.angles[k] = geom::policyAngles(t.orig, static_cast<geom::AnglePolicy>(k));
+// ALGO §14.14: a policy none of whose angles lets the piece fit the L x W sheet (rotated bounding
+// box) would never place it. Such a policy gets the angle of largest slack and its 180-degree twin.
+// When no angle at all fits, scanFit tries to prove it (then the type is marked noFit).
+void addFallbackAngles(PieceType& t, double L, double W) {
+    const geom::Ring hull = geom::convexHull(t.orig);
+    bool missing[4] = {false, false, false, false};
+    bool any = false;
+    for (int k = 0; k < 4; ++k) {
+        bool fits = false;
+        for (double th : t.angles[k]) fits = fits || geom::fitSlack(hull, th, L, W) > kFitMargin;
+        missing[k] = !fits;
+        any = any || !fits;
+    }
+    if (!any) return;
+    const geom::FitScan fs = geom::scanFit(hull, L, W, kFitFlatMargin * L);
+    t.noFit = fs.provenNoFit;
+    if (!(fs.slack > kFitMargin)) {
+        std::fprintf(stderr, "nest: note: piece %s fits the sheet at no policy angle (best slack %.6f mm at %.4f deg)%s\n",
+                     t.id.c_str(), fs.slack, fs.theta * 180.0 / M_PI, t.noFit ? ", proven in no orientation" : "");
+        return;
+    }
+    for (int k = 0; k < 4; ++k) {
+        if (!missing[k]) continue;
+        t.angles[k].push_back(fs.theta);
+        t.angles[k].push_back(fs.theta + M_PI);
+    }
+    std::fprintf(stderr, "nest: note: piece %s fits the sheet at no policy angle of %s%s%s%s; fallback angle %.4f deg "
+                 "(%s, slack %.3f mm)\n", t.id.c_str(), missing[0] ? "in4 " : "", missing[1] ? "in2 " : "",
+                 missing[2] ? "hull4 " : "", missing[3] ? "mbr4 " : "", fs.theta * 180.0 / M_PI,
+                 fs.flat ? "flattest" : "largest slack", fs.slack);
 }
 
-void buildCircleShapes(PieceType& t) {
+void buildPolygonShapes(PieceType& t, double L, double W) {
+    const geom::Ring inflated = geom::inflateMiter(t.orig, kColDelta);
+    t.col = collide::makeShape(geom::simplifyOutward(inflated, kSimplifyFrac));
+    // ALGO §14.14: cap the NFP shape's vertices (outward simplification of colShape, so the
+    // nfpShape still contains colShape (+) 0.001; colShape itself stays as is for phase 2).
+    if (static_cast<int>(t.col.ring.size()) > kNfpMaxVerts)
+        t.nfpShape = geom::inflateMiter(geom::simplifyOutward(t.col.ring, 0.0, kNfpMaxVerts), kNfpExtra);
+    else
+        t.nfpShape = geom::inflateMiter(t.col.ring, kNfpExtra);
+    for (int k = 0; k < 4; ++k) t.angles[k] = geom::policyAngles(t.orig, static_cast<geom::AnglePolicy>(k));
+    addFallbackAngles(t, L, W);
+}
+
+void buildCircleShapes(PieceType& t, double L, double W) {
     const double rc = t.radius + kColDelta;
     t.col = collide::makeShape(geom::circumscribedPolygon({0, 0}, rc, kCircleSides), false);
     t.col.poles = {geom::Circle{{0, 0}, rc - 1e-6}};
     t.nfpShape = geom::circumscribedPolygon({0, 0}, t.radius + kColDelta + kNfpExtra, kCircleSides);
     for (int k = 0; k < 4; ++k) t.angles[k] = {0.0};
+    t.noFit = 2.0 * t.radius > std::fmin(L, W) + 1e-6;   // ALGO §14.14
+    if (t.noFit) std::fprintf(stderr, "nest: note: circle %s does not fit the sheet\n", t.id.c_str());
 }
 
 }  // namespace
@@ -116,7 +157,7 @@ Problem parseProblem(const std::string& text, bool buildShapes) {
                 std::fprintf(stderr, "nest: warning: piece %s is not a simple polygon\n", id.c_str());
             if (buildShapes) {
                 t.offsetArea = geom::offsetAreaLowerBound(t.orig, 0.5);
-                buildPolygonShapes(t);
+                buildPolygonShapes(t, pr.L, pr.W);
             } else {
                 t.offsetArea = t.area;
             }
@@ -126,7 +167,7 @@ Problem parseProblem(const std::string& text, bool buildShapes) {
             t.area = M_PI * t.radius * t.radius;
             t.perimeter = 2 * M_PI * t.radius;
             t.offsetArea = M_PI * (t.radius + 0.5) * (t.radius + 0.5);
-            if (buildShapes) buildCircleShapes(t);
+            if (buildShapes) buildCircleShapes(t, pr.L, pr.W);
         } else {
             bad("piece " + id + ": needs vertices or positive radius");
         }
@@ -137,10 +178,29 @@ Problem parseProblem(const std::string& text, bool buildShapes) {
     }
     if (!(pr.setArea > 0)) bad("total set area is zero");
     capacity::setBounds(pr, offsetSum);
+    // Preserve main's separate noFit veto pending R2 review of the tolerated sheet.
+    for (const PieceType& t : pr.types)
+        if (t.noFit) {
+            pr.ubGap = 0;
+            pr.targetHint = 0;
+        }
     return pr;
 }
 
 Problem readProblem(const std::string& path, bool buildShapes) { return parseProblem(readFile(path), buildShapes); }
+
+Problem coarseCopy(const Problem& pr, int maxVerts) {
+    Problem c = pr;
+    for (PieceType& t : c.types) {
+        if (t.isCircle || t.col.ring.size() < 3) continue;
+        // hull of a CCW ring is CCW and convex; outward simplification of a convex ring only
+        // extends edges, so it stays convex and contains the hull
+        const geom::Ring hull = geom::simplifyOutward(geom::convexHull(t.col.ring), 0.0, maxVerts);
+        t.col = collide::makeShape(hull, false);
+        t.nfpShape = geom::inflateMiter(hull, kNfpExtra);
+    }
+    return c;
+}
 
 std::string fmt12(double v) {
     char buf[64];

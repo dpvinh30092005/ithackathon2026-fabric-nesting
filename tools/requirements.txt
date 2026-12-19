@@ -1,3 +1,6 @@
 shapely
 numpy
 pytest
+matplotlib
+python-docx
+pywin32

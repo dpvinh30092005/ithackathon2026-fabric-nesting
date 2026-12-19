@@ -56,6 +56,12 @@ Package versions and checksums are in Cargo.lock. MIT is the selected option whe
 | Zlib | 1 | slotmap |
 | MPL-2.0 | 1 | jagua-rs |
 
+# Third-party datasets (benchmark only, not in the repo)
+
+| Name | Source | Licence | Used for | Location |
+|---|---|---|---|---|
+| ESICUP nesting benchmark instances (albano, blaz1, dagli, fu, jakobs1/2, mao, marques, shapes0/1, shirts, swim, trousers) plus the sparrow author's gardeyn0–9 sets, in sparrow's JSON format | https://github.com/JeroenGar/sparrow, `data/input` | MIT for the sparrow repository (© 2025 Jeroen Gardeyn, KU Leuven); the instances themselves are the public ESICUP benchmark datasets | held-out benchmark only (generalisation check), converted by `tools/esicup_convert.py`; never used for training or tuning | `data/external/esicup/` (raw, gitignored), `data/external/esicup_contest/` (converted, gitignored) |
+
 # Third-party design resources
 
 | Name | Source | Licence | Used for | Location |

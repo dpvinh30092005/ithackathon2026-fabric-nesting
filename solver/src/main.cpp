@@ -1,6 +1,7 @@
 // nest <input.json> <output.json> [--time S=100] [--seed K=1] [--threads T=hw] [--phase1-only]
 //      [--iters N] [--free-rot 0|1] [--stall S=0]
 // nest --validate <input.json> <layout.json>
+// nest <input.json> --dump-shapes <shapes.json>   (figures: per-type orig / colShape / nfpShape, then exit)
 //
 // Solve mode (docs/ALGO.md §3, §4, §5, §6): writes the empty layout at once, then runs phase 1
 // (NFP bottom-left-fill portfolio), validates the best layout with validate::check (dropping
@@ -11,6 +12,8 @@
 // on disk. --iters N caps the GLS iterations per worker (with --threads 1 the run is
 // bit-reproducible); --free-rot 1 adds continuous rotation steps to the coordinate descent;
 // --stall S stops phase 2 when the best strip length has not improved by >= 0.05 % for S s.
+// Test knobs: --p1-threads T (phase-1 threads, default --threads) and --p1-cap S (phase-1 time cap,
+// default 12 s) let `--threads 1 --iters N` runs reproduce on inputs whose phase 1 would be cut.
 // The last stderr line is `n=.. ub=.. ub_gap=.. util=.. n0=.. variant=.. time=..` followed by the
 // phase-2 keys (n1, p2_*, t_first_gain, stallS / stallS_n = when a stall of S s would have
 // stopped the run and the n it would have kept).
@@ -23,6 +26,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <set>
@@ -53,8 +57,9 @@ namespace {
 
 void usage() {
     std::cerr << "usage: nest <input.json> <output.json> [--time S] [--seed K] [--threads T] [--phase1-only]\n"
-                 "                 [--iters N] [--free-rot 0|1] [--stall S] [--variants V]\n"
-                 "       nest --validate <input.json> <layout.json>\n";
+                 "                 [--iters N] [--free-rot 0|1] [--stall S] [--variants V] [--p1-threads T] [--p1-cap S]\n"
+                 "       nest --validate <input.json> <layout.json>\n"
+                 "       nest <input.json> --dump-shapes <shapes.json>\n";
     std::exit(1);
 }
 
@@ -97,6 +102,54 @@ int runValidate(const std::string& inPath, const std::string& layoutPath) {
     out["violations"] = vs;
     std::cout << out.dump(2) << "\n";
     return valid ? 0 : 1;
+}
+
+// --dump-shapes (figures, opt-in): write every type's shapes exactly as the solver builds them, in
+// the local frame (input vertices minus the shoelace centroid c), then exit. No solve, no output layout.
+int runDumpShapes(const std::string& inPath, const std::string& dumpPath) {
+    io::Problem pr;
+    try {
+        pr = io::readProblem(inPath);
+    } catch (const io::InputError& e) {
+        fail(e.what());
+    }
+    auto ringJson = [](const geom::Ring& r) {
+        json a = json::array();
+        for (const geom::Vec2& v : r) a.push_back({v.x, v.y});
+        return a;
+    };
+    json doc;
+    doc["input"] = inPath;
+    doc["L"] = pr.L;
+    doc["W"] = pr.W;
+    doc["col_delta"] = io::kColDelta;
+    doc["nfp_extra"] = io::kNfpExtra;
+    doc["simplify_frac"] = io::kSimplifyFrac;
+    doc["set_area"] = pr.setArea;
+    doc["ub"] = pr.ub;
+    doc["ub_gap"] = pr.ubGap;
+    json types = json::array();
+    for (const io::PieceType& t : pr.types) {
+        json o;
+        o["id"] = t.id;
+        o["quantity"] = t.quantity;
+        o["is_circle"] = t.isCircle;
+        o["radius"] = t.radius;
+        o["centroid"] = {t.c.x, t.c.y};
+        o["area"] = t.area;
+        o["offset_area_lb"] = t.offsetArea;
+        o["orig"] = ringJson(t.orig);       // P - c, CCW (empty for circles)
+        o["col"] = ringJson(t.col.ring);    // colShape: simplifyOutward(inflateMiter(orig, 0.501), 0.0025)
+        o["nfp"] = ringJson(t.nfpShape);    // nfpShape (phase-1 NFPs)
+        types.push_back(o);
+    }
+    doc["types"] = types;
+    std::ofstream f(dumpPath, std::ios::binary | std::ios::trunc);
+    if (!f) fail("cannot open " + dumpPath);
+    f << doc.dump(1) << "\n";
+    f.close();
+    if (!f) fail("write failed: " + dumpPath);
+    return 0;
 }
 
 // The same mutex protects file replacement, its metadata and the watchdog snapshot.
@@ -221,7 +274,10 @@ int main(int argc, char** argv) {
     int freeRot = 0;
     double stall = 0.0;
     int variants = place::kNumVariants;
+    int p1Threads = 0;        // test knob (ALGO §14.16): phase-1 portfolio threads (0: --threads)
+    double p1CapArg = -1.0;   // test knob (ALGO §14.16): phase-1 time cap in s (< 0: min(12, time - reserve))
     bool validateMode = false, phase1Only = false;
+    std::string dumpPath;   // --dump-shapes (default off)
     opt::Params p2params;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -237,12 +293,15 @@ int main(int argc, char** argv) {
             else if (a == "--free-rot") freeRot = std::stoi(next());
             else if (a == "--stall") stall = std::stod(next());
             else if (a == "--variants") variants = std::stoi(next());   // study (ALGO §14): phase-1 portfolio size
+            else if (a == "--p1-threads") p1Threads = std::stoi(next());
+            else if (a == "--p1-cap") p1CapArg = std::stod(next());
             else if (a == "--param") {   // tuning: opt::Params field, e.g. --param nMaxExplore=50
                 const std::string kv = next();
                 if (!opt::setParam(p2params, kv)) fail("bad --param " + kv);
             }
             else if (a == "--phase1-only") phase1Only = true;
             else if (a == "--validate") validateMode = true;
+            else if (a == "--dump-shapes") dumpPath = next();
             else if (!a.empty() && a[0] == '-') fail("unknown option " + a);
             else if (inPath.empty()) inPath = a;
             else if (outPath.empty()) outPath = a;
@@ -250,6 +309,10 @@ int main(int argc, char** argv) {
         } catch (const std::logic_error&) {
             fail("bad numeric value for " + a);
         }
+    }
+    if (!dumpPath.empty()) {
+        if (inPath.empty() || !outPath.empty() || validateMode) usage();
+        return runDumpShapes(inPath, dumpPath);
     }
     if (inPath.empty() || outPath.empty()) usage();
     if (validateMode) return runValidate(inPath, outPath);
@@ -259,7 +322,11 @@ int main(int argc, char** argv) {
 
     // Budget (ALGO §3): reserve for validation + output, phase 1 at most 12 s.
     const double reserve = std::min(2.5, std::max(0.3, 0.15 * timeLimit));
-    const double phase1Cap = std::max(0.05, std::min(12.0, timeLimit - reserve));
+    // --p1-cap / --p1-threads (test knobs, ALGO §14.16): with --threads 1 --iters N and a cap phase 1
+    // always finishes within, the whole run is reproducible even on inputs whose phase 1 is cut at 12 s.
+    const double phase1Cap = p1CapArg >= 0.0 ? std::max(0.05, std::min(p1CapArg, timeLimit - reserve))
+                                             : std::max(0.05, std::min(12.0, timeLimit - reserve));
+    p1Threads = p1Threads > 0 ? std::min(p1Threads, 16) : threads;
     const auto secs = [](double s) { return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(s)); };
     const Clock::time_point hardEnd = t0 + secs(std::max(0.05, timeLimit - std::min(0.25, 0.1 * timeLimit)));
 
@@ -308,13 +375,16 @@ int main(int argc, char** argv) {
         }
         std::fprintf(stderr, "nest: types=%zu pieces_per_set=%lld set_area=%.3f ub=%lld ub_gap=%lld threads=%d seed=%lld\n",
                      pr.types.size(), pr.perSet, pr.setArea, pr.ub, pr.ubGap, threads, seed);
+        for (const io::PieceType& t : pr.types)   // ALGO §14.14: ub_gap = 0, nothing to search
+            if (t.noFit) std::fprintf(stderr, "nest: piece %s fits the sheet in no orientation: n = 0\n", t.id.c_str());
 
         const place::Kinds kinds(pr);
         place::NfpCache cache(kinds);
         const place::Deadline p1 = place::Deadline::at(t0 + secs(phase1Cap));
         const auto tp = Clock::now();
-        place::PortfolioResult res = place::runPortfolio(pr, cache, threads, static_cast<uint64_t>(seed), p1,
-                                                            std::max(1, variants));
+        place::PortfolioResult res = place::runPortfolio(
+            pr, cache, p1Threads, static_cast<uint64_t>(seed), p1, std::max(1, variants),
+            [&](const place::Layout& f, int n) { publish(out, pr, f.items, n, place::kFloorVariant); });   // ALGO §14.14
         const double p1s = std::chrono::duration<double>(Clock::now() - tp).count();
 
         int ran = 0, cut = 0;
@@ -338,6 +408,12 @@ int main(int argc, char** argv) {
                      res.stats.regions ? double(res.stats.regionVertices) / res.stats.regions : 0.0,
                      res.stats.regions ? double(res.stats.clipVertices) / res.stats.regions : 0.0);
         std::fprintf(stderr, "nest: scratch regions %lld (%.3f s)\n", res.stats.scratchRegions, res.stats.scratchSeconds);
+        std::fprintf(stderr, "nest: floors (1 set): coarse length %.1f%s at %.3f s, exact length %.1f%s at %.3f s; "
+                     "coarse search n=%d (%d runs) at %.3f s\n",
+                     res.coarse.items.empty() ? -1.0 : res.coarse.length, res.coarseFeasible ? " feasible" : "",
+                     res.coarseSeconds, res.floor.items.empty() ? -1.0 : res.floor.length,
+                     res.floorFeasible ? " feasible" : "", res.floorSeconds, res.coarseSearch.n, res.coarseSearch.runs,
+                     res.coarseSearchSeconds);
         if (res.n > 0) publish(out, pr, res.best.items, res.n, res.bestVariant);
 
         // Phase 2 (ALGO §5): from the validated phase-1 layout (the floor), never below it.
